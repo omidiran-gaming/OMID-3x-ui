@@ -39,6 +39,7 @@ def copy_runtime(overlay: Path, upstream: Path) -> None:
 
 
 def patch_entrypoint(repo: Path) -> None:
+    # Accept upstream entrypoint command variants without changing the runtime behavior.
     """Keep Sanaei's startup code; redirect the final process to Supervisor."""
     path = repo / "DockerEntrypoint.sh"
     text = path.read_text()
