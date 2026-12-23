@@ -5,6 +5,11 @@ name: Sync Sanaei upstream and redeploy
 # redeploys automatically on every new commit.
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.omid/scripts/apply_omid_overlay.py'
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
