@@ -12,6 +12,7 @@ import {
 import { selectTagRender } from '@/components/form';
 import type { AllSetting } from '@/models/setting';
 import { isOutboundProtocol } from '@/schemas/primitives';
+import type { InboundListOrder } from '@/schemas/setting';
 import { HttpUtil, LanguageManager } from '@/utils';
 import { onNumber } from '@/utils/onNumber';
 import { DefaultSettingTag, SettingListItem } from '@/components/ui';
@@ -402,6 +403,60 @@ export default function GeneralTab({ allSetting, updateSetting }: GeneralTabProp
                   onChange={(v) => updateSetting({ restartXrayOnClientDisable: v })}
                 />
               </SettingListItem>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.restartXrayOnClientDepleted')}
+              >
+                <Switch
+                  aria-label={t('pages.settings.restartXrayOnClientDepleted')}
+                  checked={allSetting.restartXrayOnClientDepleted}
+                  onChange={(v) => updateSetting({ restartXrayOnClientDepleted: v })}
+                />
+              </SettingListItem>
+              <SettingListItem paddings="small" title={t('pages.settings.nodeTrafficFetchTimeout')}>
+                <InputNumber
+                  min={1}
+                  max={30}
+                  precision={0}
+                  style={{ width: '100%' }}
+                  aria-label={t('pages.settings.nodeTrafficFetchTimeout')}
+                  value={allSetting.nodeTrafficFetchTimeout}
+                  onChange={onNumber((v) => updateSetting({ nodeTrafficFetchTimeout: v }))}
+                />
+              </SettingListItem>
+
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.inboundListOrder')}
+                badge={
+                  <DefaultSettingTag
+                    settingKey="inboundListOrder"
+                    value={allSetting.inboundListOrder}
+                  />
+                }
+                description={t('pages.settings.inboundListOrderDesc')}
+              >
+                <Select
+                  style={{ width: '100%' }}
+                  value={allSetting.inboundListOrder || 'id'}
+                  onChange={(v) =>
+                    updateSetting({ inboundListOrder: (v as InboundListOrder) || 'id' })
+                  }
+                  options={[
+                    { value: 'id', label: t('pages.settings.inboundListOrderOptionId') },
+                    { value: 'remark', label: t('pages.settings.inboundListOrderOptionRemark') },
+                    { value: 'port', label: t('pages.settings.inboundListOrderOptionPort') },
+                    {
+                      value: 'protocol',
+                      label: t('pages.settings.inboundListOrderOptionProtocol'),
+                    },
+                    {
+                      value: 'subSortIndex',
+                      label: t('pages.settings.inboundListOrderOptionSubSortIndex'),
+                    },
+                  ]}
+                />
+              </SettingListItem>
 
               <SettingListItem paddings="small" title={t('pages.settings.language')}>
                 <Select
@@ -515,6 +570,19 @@ export default function GeneralTab({ allSetting, updateSetting }: GeneralTabProp
                   value={allSetting.externalTrafficInformURI}
                   placeholder="(http|https)://domain[:port]/path/"
                   onChange={(e) => updateSetting({ externalTrafficInformURI: e.target.value })}
+                />
+              </SettingListItem>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.externalTrafficInformInterval')}
+              >
+                <InputNumber
+                  min={5}
+                  max={3600}
+                  precision={0}
+                  aria-label={t('pages.settings.externalTrafficInformInterval')}
+                  value={allSetting.externalTrafficInformInterval}
+                  onChange={onNumber((v) => updateSetting({ externalTrafficInformInterval: v }))}
                 />
               </SettingListItem>
             </>

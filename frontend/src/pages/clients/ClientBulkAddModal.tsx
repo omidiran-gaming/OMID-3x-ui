@@ -19,6 +19,7 @@ import type { Dayjs } from 'dayjs';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 
 import { RandomUtil, SizeFormatter } from '@/utils';
+import { delayedDaysFromExpiry, delayedExpiry } from '@/lib/clients/delayed-start';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { TLS_FLOW_CONTROL, TRAFFIC_RESETS } from '@/schemas/primitives';
 import { DateTimePicker, SelectAllClearButtons, selectTagRender } from '@/components/form';
@@ -154,7 +155,7 @@ export default function ClientBulkAddModal({
     [expiryTime],
   );
 
-  const delayedExpireDays = expiryTime < 0 ? expiryTime / -86400000 : 0;
+  const delayedExpireDays = expiryTime < 0 ? delayedDaysFromExpiry(expiryTime) : 0;
 
   function buildEmails(values: ClientBulkAddFormValues): string[] {
     const method = values.emailMethod;
@@ -192,10 +193,12 @@ export default function ClientBulkAddModal({
 
     setSaving(true);
     try {
+      const subIdPrefix = emails.length > 1 ? current.subId : '';
       const payloads = emails.map((email) => ({
+        subIdPrefix: subIdPrefix || undefined,
         client: {
           email,
-          subId: current.subId || RandomUtil.randomLowerAndNum(16),
+          subId: subIdPrefix ? '' : current.subId || RandomUtil.randomLowerAndNum(16),
           id: RandomUtil.randomUUID(),
           password: ss2022Method
             ? RandomUtil.randomShadowsocksPassword(ss2022Method)
@@ -219,11 +222,15 @@ export default function ClientBulkAddModal({
         inboundIds: current.inboundIds,
       }));
       const msg = await bulkCreate(payloads);
+      if (!msg?.success) {
+        messageApi.error(msg?.msg || t('somethingWentWrong'));
+        return;
+      }
       const ok = msg?.obj?.created ?? 0;
       const skipped = msg?.obj?.skipped ?? [];
       const failed = skipped.length;
-      const firstError = skipped[0]?.reason ?? msg?.msg ?? '';
-      if (failed === 0 && msg?.success) {
+      const firstError = skipped[0]?.reason ?? '';
+      if (failed === 0) {
         messageApi.success(t('pages.clients.toasts.bulkCreated', { count: ok }));
       } else {
         messageApi.warning(
@@ -425,7 +432,7 @@ export default function ClientBulkAddModal({
                   id={`${uid}-expire-days`}
                   value={delayedExpireDays}
                   min={0}
-                  onChange={(v) => methods.setValue('expiryTime', -86400000 * (Number(v) || 0))}
+                  onChange={(v) => methods.setValue('expiryTime', delayedExpiry(Number(v)))}
                 />
               </Form.Item>
             ) : (

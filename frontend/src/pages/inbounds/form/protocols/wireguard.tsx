@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Form, Input, InputNumber, Space, Switch } from 'antd';
+import { Button, Form, Input, InputNumber, Space } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 
 import { FormField } from '@/components/form/rhf';
@@ -43,11 +43,11 @@ export default function WireguardFields({ wgPubKey, regenInboundWg }: WireguardF
         <Input placeholder="1.1.1.1, 1.0.0.1" />
       </FormField>
       <FormField
-        name={['settings', 'noKernelTun']}
-        label={t('pages.inbounds.info.noKernelTun')}
-        valueProp="checked"
+        name={['settings', 'clientAllowedIPs']}
+        label={t('pages.inbounds.info.clientAllowedIPs')}
+        extra={t('pages.inbounds.info.clientAllowedIPsHint')}
       >
-        <Switch />
+        <Input placeholder="0.0.0.0/0, ::/0" />
       </FormField>
     </>
   );

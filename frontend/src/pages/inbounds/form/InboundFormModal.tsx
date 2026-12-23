@@ -19,7 +19,14 @@ import {
 } from 'antd';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 
-import { HttpUtil, NumberFormatter, RandomUtil, SizeFormatter, Wireguard } from '@/utils';
+import {
+  deriveWireguardPublicKey,
+  HttpUtil,
+  NumberFormatter,
+  RandomUtil,
+  SizeFormatter,
+  Wireguard,
+} from '@/utils';
 import type { RealityScanResult, RealityWatchEntry } from '@/generated/types';
 import {
   rawInboundToFormValues,
@@ -27,13 +34,14 @@ import {
   withoutClients,
 } from '@/lib/xray/inbound-form-adapter';
 import { createDefaultInboundSettings } from '@/lib/xray/inbound-defaults';
-import { generateAwgObfuscation } from '@/lib/xray/amneziawg-obfuscation';
 import { composeInboundTag, isAutoInboundTag, type InboundTagInput } from '@/lib/xray/inbound-tag';
 import {
   canEnableReality,
   canEnableSniffing,
   canEnableStream,
   canEnableTls,
+  canEnableTlsFlow,
+  isProxyInbound,
   isSS2022,
 } from '@/lib/xray/protocol-capabilities';
 import {
@@ -44,7 +52,7 @@ import {
 } from '@/schemas/forms/inbound-form';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import { Protocols, TRAFFIC_RESETS } from '@/schemas/primitives';
-import { SockoptStreamSettingsSchema } from '@/schemas/protocols/stream/sockopt';
+import { newSockoptSettings } from '@/schemas/protocols/stream/sockopt';
 import { HysteriaStreamSettingsSchema } from '@/schemas/protocols/stream/hysteria';
 import {
   createHysteriaTlsSettingsWithDefaultCert,
@@ -67,6 +75,7 @@ import XDriveForm from '@/lib/xray/forms/transport/XDriveForm';
 import './InboundFormModal.css';
 
 import { AdvancedAllEditor, AdvancedSliceEditor } from './advanced-editors';
+import InboundTagPreview from './InboundTagPreview';
 import { formatInboundIssue, formatInboundValidation } from './formatValidationError';
 import {
   AmneziawgFields,
@@ -265,6 +274,7 @@ export default function InboundFormModal({
   const savedInboundId = useRef<number | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<RealityScanResult | null>(null);
+  const [formSession, setFormSession] = useState(0);
   const [activeTab, setActiveTab] = useState('basic');
   const {
     fallbacks,
@@ -299,7 +309,8 @@ export default function InboundFormModal({
   const mixedUdpOn = (useWatch({ control, name: 'settings.udp' }) ?? false) as boolean;
   const network = (useWatch({ control, name: 'streamSettings.network' }) ?? '') as string;
   const security = (useWatch({ control, name: 'streamSettings.security' }) ?? 'none') as string;
-  const streamEnabled = canEnableStream({ protocol });
+  const proxyInbound = isProxyInbound(protocol);
+  const streamEnabled = proxyInbound || canEnableStream({ protocol });
   const sniffingSupported = canEnableSniffing({ protocol });
   /*
    * Wireguard (always a UDP listener) and Tunnel (dokodemo-door) expose no
@@ -309,6 +320,7 @@ export default function InboundFormModal({
    * picker and the per-network sub-forms are hidden.
    */
   const hasSelectableTransport =
+    !proxyInbound &&
     protocol !== Protocols.HYSTERIA &&
     protocol !== Protocols.MASQUE &&
     protocol !== Protocols.WIREGUARD &&
@@ -329,6 +341,7 @@ export default function InboundFormModal({
   const autoTagRef = useRef(true);
   const lastWrittenTagRef = useRef('');
   const realityWatchDraft = useRef<RealityWatchEntry | null>(null);
+  const editedInboundId = useRef<number | null>(null);
   const currentTagInput = (): InboundTagInput => ({
     port: typeof wPort === 'number' ? wPort : 0,
     nodeId: typeof wNodeId === 'number' ? wNodeId : null,
@@ -369,20 +382,19 @@ export default function InboundFormModal({
     nodeId: typeof wNodeId === 'number' ? wNodeId : null,
     setScanResult,
     setScanning,
+    open,
+    sessionKey: formSession,
   });
 
   const toggleSockopt = (on: boolean) => {
     if (on) {
-      setV('streamSettings.sockopt', SockoptStreamSettingsSchema.parse({}));
+      setV('streamSettings.sockopt', newSockoptSettings());
     } else {
       setV('streamSettings.sockopt', undefined);
     }
   };
   const wgSecretKey = useWatch({ control, name: 'settings.secretKey' });
-  const wgPubKey =
-    typeof wgSecretKey === 'string' && wgSecretKey.length > 0
-      ? Wireguard.generateKeypair(wgSecretKey).publicKey
-      : '';
+  const wgPubKey = deriveWireguardPublicKey(wgSecretKey);
 
   const regenInboundWg = () => {
     const kp = Wireguard.generateKeypair();
@@ -397,10 +409,7 @@ export default function InboundFormModal({
   // sync even when the user free-types a new private key instead of using
   // the regenerate button.
   const awgPrivateKey = useWatch({ control, name: 'settings.server.privateKey' });
-  const awgPubKey =
-    typeof awgPrivateKey === 'string' && awgPrivateKey.length > 0
-      ? Wireguard.generateKeypair(awgPrivateKey).publicKey
-      : '';
+  const awgPubKey = deriveWireguardPublicKey(awgPrivateKey);
 
   useEffect(() => {
     if (protocol === Protocols.AMNEZIAWG) {
@@ -413,15 +422,6 @@ export default function InboundFormModal({
     const kp = Wireguard.generateKeypair();
     setV('settings.server.privateKey', kp.privateKey);
     setV('settings.server.publicKey', kp.publicKey);
-  };
-
-  // Randomizes the AmneziaWG 3.1 obfuscation set client-side; the shared
-  // generator mirrors the Go backend's amneziawg.GenerateObfuscation31.
-  const regenInboundAwgObfuscation = () => {
-    const obf = generateAwgObfuscation();
-    for (const [field, value] of Object.entries(obf)) {
-      setV(`settings.server.${field}`, value);
-    }
   };
 
   const matchesVlessAuth = (
@@ -481,8 +481,11 @@ export default function InboundFormModal({
         ? withoutClients(rawInboundToFormValues(dbInbound))
         : buildAddModeValues();
     methods.reset(initial);
+    setFormSession((n) => n + 1);
     realityWatchDraft.current = null;
+    editedInboundId.current = mode === 'edit' && dbInbound ? dbInbound.id : null;
     savedInboundId.current = null;
+    setScanning(false);
     setScanResult(null);
     setActiveTab('basic');
     const initialTag = (initial.tag ?? '') as string;
@@ -593,6 +596,8 @@ export default function InboundFormModal({
         });
       } else if (next === Protocols.WIREGUARD || next === Protocols.TUNNEL) {
         setV('streamSettings', { security: 'none' });
+      } else if (isProxyInbound(next)) {
+        setV('streamSettings', { network: 'tcp', security: 'none', tcpSettings: {} });
       } else {
         const current = getV('streamSettings') as { network?: string } | undefined;
         if (current?.network === 'hysteria' || current?.network === 'masque' || !current?.network) {
@@ -635,21 +640,27 @@ export default function InboundFormModal({
       );
       return;
     }
+    if (
+      parsed.data.protocol === Protocols.SHADOWSOCKS &&
+      parsed.data.streamSettings?.security === 'reality' &&
+      parsed.data.settings?.network !== 'tcp'
+    ) {
+      setActiveTab('protocol');
+      messageApi.error(t('pages.inbounds.form.shadowsocksRealityTcpOnly'));
+      return;
+    }
     setSaving(true);
     try {
-      // Persist an explicit removal before the backend checks the new decryption setting.
-      if (!isFallbackHost && hasStoredFallbacks && dbInbound) {
-        if (!(await saveFallbacks(dbInbound.id))) {
-          messageApi.error(t('pages.inbounds.fallbacks.saveFailed'));
-          return;
-        }
-      }
       const existingId = mode === 'edit' ? dbInbound?.id : savedInboundId.current;
       const payload = formValuesToWirePayload(parsed.data, { omitClients: !!existingId });
+      const clearFallbacks = !isFallbackHost && hasStoredFallbacks;
       const url = existingId
         ? `/panel/api/inbounds/update/${existingId}`
         : '/panel/api/inbounds/add';
-      const msg = await HttpUtil.post(url, payload);
+      const msg =
+        existingId && clearFallbacks
+          ? await HttpUtil.post(url, payload, { params: { clearFallbacks: true } })
+          : await HttpUtil.post(url, payload);
       if (msg?.success) {
         const obj = msg.obj as { id?: number; Id?: number } | null;
         const masterId = existingId ?? obj?.id ?? obj?.Id ?? 0;
@@ -729,6 +740,15 @@ export default function InboundFormModal({
       <FormField name="protocol" label={t('pages.inbounds.protocol')}>
         <NativeSelect id="protocol" disabled={mode === 'edit'} options={PROTOCOL_OPTIONS} />
       </FormField>
+
+      {open && mode === 'edit' && dbInbound && (
+        <>
+          <FormField name="tag" label={t('pages.inbounds.changeIdLabel')}>
+            <Input />
+          </FormField>
+          <InboundTagPreview inboundId={dbInbound.id} originalTag={dbInbound.tag} tag={wTag} />
+        </>
+      )}
 
       <FormField
         name="listen"
@@ -904,11 +924,11 @@ export default function InboundFormModal({
         <AmneziawgFields
           awgPubKey={awgPubKey}
           regenInboundAwg={regenInboundAwg}
-          regenInboundAwgObfuscation={regenInboundAwgObfuscation}
+          editing={mode === 'edit'}
         />
       )}
 
-      {protocol === Protocols.TUIC && <TuicFields />}
+      {protocol === Protocols.TUIC && <TuicFields key={formSession} />}
 
       {protocol === Protocols.MASQUE && <MasqueSettingsFields />}
 
@@ -928,8 +948,11 @@ export default function InboundFormModal({
           saving={saving}
           selectedVlessAuth={selectedVlessAuth}
           vlessAuthKind={vlessAuthKind}
-          network={network}
-          security={security}
+          visionCapable={canEnableTlsFlow({
+            protocol,
+            settings: { decryption: vlessDecryption, encryption: vlessEncryption },
+            streamSettings: { network, security },
+          })}
           getNewVlessEnc={getNewVlessEnc}
           clearVlessEnc={clearVlessEnc}
         />
@@ -978,12 +1001,21 @@ export default function InboundFormModal({
     for (const k of ALL) {
       if (k !== `${next}Settings`) delete cleaned[k];
     }
-    if (next === 'xdrive') {
-      /* The core would read the inbound's TLS as the storage API's client TLS. */
+    const capability = {
+      protocol,
+      settings: { network: typeof wSsNetwork === 'string' ? wSsNetwork : undefined },
+      streamSettings: { network: next },
+    };
+    /* On XDRIVE the core would read the inbound's TLS as the storage API's client TLS. */
+    const keepsSecurity =
+      (cleaned.security === 'tls' && canEnableTls(capability)) ||
+      (cleaned.security === 'reality' && canEnableReality(capability));
+    if (!keepsSecurity) {
       cleaned.security = 'none';
       delete cleaned.tlsSettings;
       delete cleaned.realitySettings;
-    } else {
+    }
+    if (next !== 'xdrive') {
       delete cleaned.address;
       delete cleaned.port;
     }
@@ -1073,8 +1105,8 @@ export default function InboundFormModal({
       <SockoptForm toggleSockopt={toggleSockopt} network={network} />
 
       {/* Transport masks don't apply to tunnel (a transparent forwarder), so
-          its stream tab is just sockopt + TProxy. */}
-      {protocol !== Protocols.TUNNEL && (
+          its stream tab is just sockopt + TProxy. No proxy client applies one either. */}
+      {protocol !== Protocols.TUNNEL && !proxyInbound && (
         <Controller
           control={control}
           name="streamSettings.finalmask"
@@ -1086,6 +1118,7 @@ export default function InboundFormModal({
               network={network}
               protocol={protocol}
               side="server"
+              onKcpMtu={(mtu) => setV('streamSettings.kcpSettings.mtu', mtu)}
             />
           )}
         />
@@ -1093,8 +1126,14 @@ export default function InboundFormModal({
     </>
   );
 
-  const tlsOk = canEnableTls({ protocol, streamSettings: { network, security } });
-  const realityOk = canEnableReality({ protocol, streamSettings: { network, security } });
+  const tlsOk = proxyInbound || canEnableTls({ protocol, streamSettings: { network, security } });
+  const realityOk =
+    !proxyInbound &&
+    canEnableReality({
+      protocol,
+      settings: { network: typeof wSsNetwork === 'string' ? wSsNetwork : undefined },
+      streamSettings: { network, security },
+    });
   const tlsOnly = protocol === Protocols.HYSTERIA || protocol === Protocols.MASQUE;
 
   const securityTab = (
@@ -1114,6 +1153,12 @@ export default function InboundFormModal({
           {realityOk && <Radio.Button value="reality">Reality</Radio.Button>}
         </Radio.Group>
       </Form.Item>
+      {protocol === Protocols.SHADOWSOCKS && security === 'reality' && wSsNetwork !== 'tcp' && (
+        <Alert type="error" showIcon title={t('pages.inbounds.form.shadowsocksRealityTcpOnly')} />
+      )}
+      {protocol === Protocols.SHADOWSOCKS && security === 'reality' && wSsNetwork === 'tcp' && (
+        <Alert type="info" showIcon title={t('pages.inbounds.form.shadowsocksRealityJsonOnly')} />
+      )}
 
       {security === 'tls' && (
         <TlsForm
@@ -1148,6 +1193,9 @@ export default function InboundFormModal({
             realityWatchDraft.current = entry;
           }}
           onWatchSwitched={(target, serverNames) => {
+            // A switch takes long enough to open another inbound before its reply arrives. The same
+            // one opened again still needs the reply: its form holds the old target.
+            if (dbInbound?.id !== editedInboundId.current) return;
             methods.setValue('streamSettings.realitySettings.target', target);
             methods.setValue('streamSettings.realitySettings.serverNames', serverNames);
             setScanResult(null);

@@ -139,8 +139,10 @@ func amneziawgKernelModeSettings(raw string) bool {
 	return settings.Server.KernelMode
 }
 
+// streamV6Only folds case as the core's JSON decoding does: the inbound form saves
+// the key as "V6Only".
 func streamV6Only(streamSettings string) bool {
-	if !strings.Contains(streamSettings, "v6only") {
+	if !containsFoldASCII(streamSettings, "v6only") {
 		return false
 	}
 	var stream struct {
@@ -205,30 +207,45 @@ type portConflictDetail struct {
 	// ForwardedBy is the peer whose port forward holds Port, when that is the
 	// reason for the conflict.
 	ForwardedBy string
-	Transports  transportBits
+	// PanelListener names the panel's own socket holding Port, when no inbound does.
+	PanelListener string
+	Transports    transportBits
+}
+
+// inboundLabel is how a conflict message names an inbound: remark, else tag, with its id.
+func inboundLabel(remark, tag string, id int) string {
+	name := remark
+	if name == "" {
+		name = tag
+	}
+	switch {
+	case name == "":
+		return fmt.Sprintf("#%d", id)
+	case id > 0:
+		return fmt.Sprintf("'%s' (#%d)", name, id)
+	}
+	// reserved/system inbounds (e.g. the Xray API) have no DB id.
+	return fmt.Sprintf("'%s'", name)
+}
+
+func listenLabel(listen string) string {
+	if isAnyListen(listen) {
+		return "*"
+	}
+	return listen
 }
 
 // String renders the detail as a single-line, user-facing summary.
 func (d *portConflictDetail) String() string {
-	name := d.Remark
-	if name == "" {
-		name = d.Tag
-	}
-	if name == "" {
-		name = fmt.Sprintf("#%d", d.InboundID)
-	} else if d.InboundID > 0 {
-		name = fmt.Sprintf("'%s' (#%d)", name, d.InboundID)
-	} else {
-		// reserved/system inbounds (e.g. the Xray API) have no DB id.
-		name = fmt.Sprintf("'%s'", name)
-	}
-	listen := d.Listen
-	if isAnyListen(listen) {
-		listen = "*"
-	}
+	name := inboundLabel(d.Remark, d.Tag, d.InboundID)
+	listen := listenLabel(d.Listen)
 	port := fmt.Sprintf("port %d", d.Port)
 	if d.Relay {
 		port = fmt.Sprintf("relay port %d", d.Port)
+	}
+	if d.PanelListener != "" {
+		return fmt.Sprintf("%s (%s) already used by this panel's own %s on %s",
+			port, transportTagSuffix(d.Transports), d.PanelListener, listen)
 	}
 	if d.ForwardedBy != "" {
 		return fmt.Sprintf("%s (%s) already forwarded on inbound %s on %s by its client %s",
@@ -246,10 +263,11 @@ const defaultXrayAPIPort = 62789
 // reservedAPIPort returns the port of the internal Xray API inbound declared
 // in the config template, falling back to defaultXrayAPIPort.
 func reservedAPIPort() int {
-	tmpl, err := (&SettingService{}).GetXrayConfigTemplate()
-	if err != nil || tmpl == "" {
-		return defaultXrayAPIPort
-	}
+	tmpl, _ := (&SettingService{}).GetXrayConfigTemplate()
+	return templateAPIPort(tmpl)
+}
+
+func templateAPIPort(tmpl string) int {
 	var parsed struct {
 		Inbounds []struct {
 			Port int    `json:"port"`
@@ -302,6 +320,16 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 		}, nil
 	}
 
+	// The panel binds its web and subscription sockets before Xray starts, so an
+	// inbound on either leaves Xray unable to listen at all.
+	listeners, err := livePanelListeners()
+	if err != nil {
+		return nil, err
+	}
+	if held := panelListenerClaiming(listeners, inbound); held != nil {
+		return held.conflict(), nil
+	}
+
 	// Local embedded inbounds reserve an automatically assigned Xray SOCKS relay port.
 	if inbound.NodeID == nil && listenOverlaps(loopbackBind, inboundBindAddr(inbound)) {
 		conflict, err := checkAmneziawgnetSocksConflict(db, inbound, ignoreId, newBits)
@@ -311,7 +339,7 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 		if conflict != nil {
 			return conflict, nil
 		}
-		conflict, err = checkTuicSocksConflict(db, inbound, ignoreId, newBits)
+		conflict, err = checkTuicRelayConflict(db, inbound, ignoreId, newBits)
 		if err != nil {
 			return nil, err
 		}
@@ -353,17 +381,17 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 		return forwardedBy, nil
 	}
 	if inbound.NodeID == nil && inbound.Protocol == model.TUIC && ignoreId > 0 {
-		if self := tuicSocksSelfConflict(inbound, ignoreId); self != "" {
+		if self := tuicRelaySelfConflict(inbound, ignoreId); self != "" {
 			return nil, common.NewError(self)
 		}
-		conflict, err := checkTuicSocksRelayCollision(db, ignoreId)
+		conflict, err := checkTuicRelayCollision(db, ignoreId)
 		if err != nil {
 			return nil, err
 		}
 		if conflict != nil {
 			return conflict, nil
 		}
-		conflict, err = checkTuicSocksReverseConflict(db, ignoreId)
+		conflict, err = checkTuicRelayReverseConflict(db, ignoreId)
 		if err != nil {
 			return nil, err
 		}
@@ -563,7 +591,7 @@ func relayPortForwardOwner(db *gorm.DB, relayPort, id int) (*portConflictDetail,
 	return owner, nil
 }
 
-func checkTuicSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, newBits transportBits) (*portConflictDetail, error) {
+func checkTuicRelayConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, newBits transportBits) (*portConflictDetail, error) {
 	var candidates []*model.Inbound
 	q := db.Model(model.Inbound{}).Where("protocol = ? AND node_id IS NULL", model.TUIC)
 	if ignoreId > 0 {
@@ -576,7 +604,7 @@ func checkTuicSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, n
 		if _, ok := tuic.InstanceFromInbound(c); !ok {
 			continue
 		}
-		if tuic.SOCKSPortForInbound(c.Id) != inbound.Port {
+		if tuic.RelayPortForInbound(c.Id) != inbound.Port {
 			continue
 		}
 		return &portConflictDetail{
@@ -591,8 +619,8 @@ func checkTuicSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, n
 	return nil, nil
 }
 
-func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, error) {
-	relayPort := tuic.SOCKSPortForInbound(id)
+func checkTuicRelayCollision(db *gorm.DB, id int) (*portConflictDetail, error) {
+	relayPort := tuic.RelayPortForInbound(id)
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("protocol = ? AND node_id IS NULL AND id != ?", model.TUIC, id).
@@ -600,7 +628,7 @@ func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, err
 		return nil, err
 	}
 	for _, c := range candidates {
-		if tuic.SOCKSPortForInbound(c.Id) != relayPort {
+		if tuic.RelayPortForInbound(c.Id) != relayPort {
 			continue
 		}
 		return &portConflictDetail{
@@ -616,20 +644,20 @@ func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, err
 	return nil, nil
 }
 
-func tuicSocksSelfConflict(inbound *model.Inbound, id int) string {
+func tuicRelaySelfConflict(inbound *model.Inbound, id int) string {
 	if id <= 0 || inbound.NodeID != nil || !listenOverlaps(loopbackBind, inboundBindAddr(inbound)) {
 		return ""
 	}
-	relayPort := tuic.SOCKSPortForInbound(id)
+	relayPort := tuic.RelayPortForInbound(id)
 	if inbound.Port != relayPort {
 		return ""
 	}
-	return fmt.Sprintf("TUIC port %d is inbound #%d's own SOCKS5 relay port on 127.0.0.1; choose a different TUIC port",
+	return fmt.Sprintf("TUIC port %d is inbound #%d's own internal relay port on 127.0.0.1; choose a different TUIC port",
 		relayPort, id)
 }
 
-func checkTuicSocksReverseConflict(db *gorm.DB, id int) (*portConflictDetail, error) {
-	relayPort := tuic.SOCKSPortForInbound(id)
+func checkTuicRelayReverseConflict(db *gorm.DB, id int) (*portConflictDetail, error) {
+	relayPort := tuic.RelayPortForInbound(id)
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("port = ? AND node_id IS NULL AND id != ?", relayPort, id).

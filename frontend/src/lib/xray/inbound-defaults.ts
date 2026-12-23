@@ -2,7 +2,7 @@ import { RandomUtil, Wireguard } from '@/utils';
 import { generateAwgObfuscation } from '@/lib/xray/amneziawg-obfuscation';
 
 import type { AmneziawgInboundSettings } from '@/schemas/protocols/inbound/amneziawg';
-import type { HttpInboundSettings } from '@/schemas/protocols/inbound/http';
+import type { HttpAccount, HttpInboundSettings } from '@/schemas/protocols/inbound/http';
 import type { HysteriaClient, HysteriaInboundSettings } from '@/schemas/protocols/inbound/hysteria';
 import {
   MASQUE_DEFAULT_ADDRESS_POOL,
@@ -184,7 +184,6 @@ export interface ShadowsocksInboundSeed {
   method?: ShadowsocksInboundSettings['method'];
   password?: string;
   network?: ShadowsocksInboundSettings['network'];
-  ivCheck?: boolean;
 }
 
 export function createDefaultShadowsocksInboundSettings(
@@ -196,7 +195,6 @@ export function createDefaultShadowsocksInboundSettings(
     password: seed.password ?? RandomUtil.randomShadowsocksPassword(method),
     network: seed.network ?? 'tcp,udp',
     clients: [],
-    ivCheck: seed.ivCheck ?? false,
   };
 }
 
@@ -216,9 +214,13 @@ export function createDefaultHysteriaInboundSettings(
   };
 }
 
+export function createDefaultProxyAccount(): HttpAccount {
+  return { user: RandomUtil.randomLowerAndNum(8), pass: RandomUtil.randomLowerAndNum(12) };
+}
+
 export function createDefaultHttpInboundSettings(): HttpInboundSettings {
   return {
-    accounts: [{ user: RandomUtil.randomLowerAndNum(8), pass: RandomUtil.randomLowerAndNum(12) }],
+    accounts: [createDefaultProxyAccount()],
     allowTransparent: false,
   };
 }
@@ -226,9 +228,8 @@ export function createDefaultHttpInboundSettings(): HttpInboundSettings {
 export function createDefaultMixedInboundSettings(): MixedInboundSettings {
   return {
     auth: 'password',
-    accounts: [{ user: RandomUtil.randomLowerAndNum(8), pass: RandomUtil.randomLowerAndNum(12) }],
+    accounts: [createDefaultProxyAccount()],
     udp: false,
-    ip: '127.0.0.1',
   };
 }
 
@@ -285,7 +286,6 @@ export function createDefaultTunInboundSettings(): TunInboundSettings {
 export interface WireguardInboundSeed {
   mtu?: number;
   secretKey?: string;
-  noKernelTun?: boolean;
   subnetIp?: string;
   subnetCidr?: number;
 }
@@ -308,7 +308,6 @@ export function createDefaultWireguardInboundSettings(
     secretKey: seed.secretKey ?? Wireguard.generateKeypair().privateKey,
     peers: [],
     clients: [],
-    noKernelTun: seed.noKernelTun ?? false,
     subnetIp: seed.subnetIp ?? '10.0.0.0',
     subnetCidr: seed.subnetCidr ?? 24,
   };

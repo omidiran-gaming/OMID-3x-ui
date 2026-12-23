@@ -13,6 +13,9 @@ export type SubProfileMode = z.infer<typeof SubProfileModeSchema>;
 export const SubHostSortModeSchema = z.enum(['inbound-first', 'hosts-first']);
 export type SubHostSortMode = z.infer<typeof SubHostSortModeSchema>;
 
+export const InboundListOrderSchema = z.enum(['id', 'remark', 'port', 'protocol', 'subSortIndex']);
+export type InboundListOrder = z.infer<typeof InboundListOrderSchema>;
+
 export const WechatModeSchema = z.enum(['wecom', 'webhook']);
 export type WechatMode = z.infer<typeof WechatModeSchema>;
 
@@ -42,7 +45,9 @@ export const AllSettingFieldsSchema = z
     subShowIdentityOnAllLinks: z.boolean().optional(),
     subInfoNodeEnable: z.boolean().optional(),
     subHwidRejectWithConfig: z.boolean().optional(),
+    subHwidManualImportOnPage: z.boolean().optional(),
     subHostSortMode: SubHostSortModeSchema.optional(),
+    inboundListOrder: InboundListOrderSchema.optional(),
     subCalendarExpireInclusive: z.boolean().optional(),
     subExpiredTemplate: z.string().optional(),
     subTrafficDepletedTemplate: z.string().optional(),
@@ -57,6 +62,8 @@ export const AllSettingFieldsSchema = z
     tgCpu: z.number().int().min(0).max(100).optional(),
     outboundDownThreshold: z.number().int().min(1).max(100).optional(),
     nodeDownThreshold: z.number().int().min(1).max(100).optional(),
+    clientTrafficAlertMB: z.number().int().min(0).max(104857600).optional(),
+    clientTrafficAlertMinutes: z.number().int().min(0).max(1440).optional(),
     tgLang: z.string().optional(),
     twoFactorEnable: z.boolean().optional(),
     twoFactorToken: z.string().optional(),
@@ -83,11 +90,15 @@ export const AllSettingFieldsSchema = z
     subPath: absolutePath.optional(),
     subJsonPath: absolutePath.optional(),
     subClashEnable: z.boolean().optional(),
+    subPageEnable: z.boolean().optional(),
     subClashPath: absolutePath.optional(),
     subDomain: z.string().optional(),
     externalTrafficInformEnable: z.boolean().optional(),
     externalTrafficInformURI: z.string().optional(),
+    externalTrafficInformInterval: z.number().int().min(5).max(3600).optional(),
     restartXrayOnClientDisable: z.boolean().optional(),
+    restartXrayOnClientDepleted: z.boolean().optional(),
+    nodeTrafficFetchTimeout: z.number().int().min(1).max(30).optional(),
     mcpEnable: z.boolean().optional(),
     subCertFile: z.string().optional(),
     subKeyFile: z.string().optional(),
@@ -104,6 +115,7 @@ export const AllSettingFieldsSchema = z
     subClashRemoteDNS: z.boolean().optional(),
     subJsonMux: z.string().optional(),
     subJsonRules: z.string().optional(),
+    subJsonDomainStrategy: z.string().optional(),
     subJsonRoutingRules: z.string().optional(),
     subJsonDns: z.string().optional(),
     subJsonFinalMask: z.string().optional(),

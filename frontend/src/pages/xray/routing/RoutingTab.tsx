@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Button, Dropdown, Modal, Space, Table, Tabs, message } from 'antd';
+import { Button, Dropdown, Modal, Space, Table, Tabs, message } from 'antd';
 import {
   AimOutlined,
   ControlOutlined,
@@ -16,12 +16,13 @@ import PromptModal from '@/components/feedback/PromptModal';
 import TextModal from '@/components/feedback/TextModal';
 import { isBalancerLoopbackTag } from '../balancers/balancer-loopback';
 import RoutingBasic from './RoutingBasic';
+import MasterRoutingNotice from './MasterRoutingNotice';
 import RouteTester from './RouteTester';
 import RuleFormModal from './RuleFormModal';
 import type { RoutingRule } from './RuleFormModal';
 import RuleCardList from './RuleCardList';
 import { useRoutingColumns } from './useRoutingColumns';
-import { arrJoin, originalRuleIndex } from './helpers';
+import { originalRuleIndex, toMatcherEntries, toRuleRow } from './helpers';
 import type { RuleRow } from './types';
 import type { XraySettingsValue, SetTemplate } from '@/hooks/useXraySetting';
 import type { RuleObject } from '@/schemas/routing';
@@ -53,7 +54,6 @@ export default function RoutingTab({
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const rulesContainerRef = useRef<HTMLDivElement>(null);
 
-  const routingScript = templateSettings?.routing?.script ?? '';
   const rules = useMemo(
     () => (templateSettings?.routing?.rules || []) as RoutingRule[],
     [templateSettings?.routing?.rules],
@@ -63,32 +63,9 @@ export default function RoutingTab({
 
   const rows: RuleRow[] = useMemo(
     () =>
-      rules
-        .map((rule, idx) => {
-          const r: RuleRow = { key: idx };
-          r.enabled = rule.enabled !== false;
-          r.domain = arrJoin(rule.domain);
-          r.ip = arrJoin(rule.ip);
-          r.port = rule.port;
-          r.sourcePort = rule.sourcePort;
-          r.vlessRoute = rule.vlessRoute;
-          r.network = rule.network;
-          r.sourceIP = arrJoin(rule.sourceIP);
-          r.user = arrJoin(rule.user);
-          r.inboundTag = arrJoin(rule.inboundTag);
-          r.protocol = arrJoin(rule.protocol);
-          if (rule.attrs && typeof rule.attrs === 'object' && !Array.isArray(rule.attrs)) {
-            r.attrs = JSON.stringify(rule.attrs, null, 2);
-          }
-          r.comment = rule.comment || undefined;
-          r.outboundTag = rule.outboundTag;
-          r.balancerTag = rule.balancerTag;
-          return r;
-        })
-        .filter((r) => {
-          const inboundTags = (rules[r.key]?.inboundTag || []) as string[];
-          return !inboundTags.some(isBalancerLoopbackTag);
-        }),
+      rules.map(toRuleRow).filter((r) => {
+        return !toMatcherEntries(rules[r.key]?.inboundTag).some(isBalancerLoopbackTag);
+      }),
     [rules],
   );
 
@@ -284,7 +261,7 @@ export default function RoutingTab({
   const draggedIndex = drag?.from ?? null;
   const dropTargetIndex = drag?.to ?? null;
 
-  const hasSource = rows.some((r) => r.sourceIP || r.sourcePort || r.vlessRoute);
+  const hasSource = rows.some((r) => r.sourceIP || r.sourcePort || r.vlessRoute || r.process);
   const hasBalancer = rows.some((r) => r.balancerTag);
 
   const desktopColumns = useRoutingColumns({
@@ -309,14 +286,6 @@ export default function RoutingTab({
     <>
       {modalContextHolder}
       {messageContextHolder}
-      {routingScript.trim() !== '' && (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 12 }}
-          title={t('pages.xray.routingScriptActive', { section: t('pages.xray.basicTemplate') })}
-        />
-      )}
       <Tabs
         defaultActiveKey="basic"
         items={[
@@ -343,6 +312,7 @@ export default function RoutingTab({
             ),
             children: (
               <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                <MasterRoutingNotice />
                 <Space wrap>
                   <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={openAdd}>
                     {t('pages.xray.Routings')}
@@ -423,6 +393,9 @@ export default function RoutingTab({
         inboundTags={inboundTagOptions}
         outboundTags={outboundTagOptions}
         balancerTags={balancerTagOptions}
+        takenRuleTags={rules.flatMap((rule, i) =>
+          rule.ruleTag && i !== editingIndex ? [rule.ruleTag] : [],
+        )}
         onClose={() => setRuleModalOpen(false)}
         onConfirm={onRuleConfirm}
       />
