@@ -2179,7 +2179,31 @@
       "wechatReportTime": "زمان‌بندی گزارش",
       "wechatReportTimeDesc": "از عبارت cron یا پیش‌تنظیمی مانند @daily استفاده کنید.",
       "wechatEvents": "هشدارهای رویداد",
-      "wechatEventsDesc": "رویدادهای ارسال اعلان و آستانه هشدار را انتخاب کنید."
+      "wechatEventsDesc": "رویدادهای ارسال اعلان و آستانه هشدار را انتخاب کنید.",
+      "postgresMaintenance": {
+        "title": "PostgreSQL Maintenance",
+        "descriptionText": "Runs only when public.clients exceeds all bloat thresholds and host safety checks pass. Uses the server's local timezone and requires explicit host enrollment.",
+        "time": "Maintenance time",
+        "timeDesc": "Daily server-local HH:mm window with a 5 minute grace. Changes apply without restarting the panel.",
+        "status": {
+          "disabled": "Disabled",
+          "ready": "Ready",
+          "not_configured": "Not configured",
+          "unsupported": "Unsupported",
+          "running": "Running",
+          "skipped": "Skipped",
+          "last_run_successful": "Last run successful",
+          "recovery_required": "Recovery required"
+        }
+      },
+      "postgresMaintenanceInvalidTime": "Enter the maintenance time as HH:mm in 24-hour format.",
+      "subLeakAlertEnable": "هشدار احتمال اشتراک‌گذاری اشتراک",
+      "subLeakAlertEnableDesc": "تحویل هشدار تضمین‌شده نیست. ارائه‌دهندگان اعلان نمونهٔ ایمیل مشتریان و آدرس‌های IP یا پیشوندهای ‎/64 در IPv6 را دریافت می‌کنند. چند آدرس می‌تواند مشروع باشد.",
+      "subLeakAlertMaxIPs": "حداکثر آدرس‌های متمایز",
+      "subLeakAlertMaxIPsDesc": "با پر شدن ظرفیت تشخیص، شمارش ممکن است فقط حداقل تعداد را نشان دهد.",
+      "subLeakAlertWindowHours": "بازهٔ تشخیص (ساعت)",
+      "subLeakAlertWindowHoursDesc": "سابقه در حافظه است و با بارگذاری مجدد، راه‌اندازی مجدد یا حذف ورودی‌ها از دست می‌رود. IPv6 بر پایهٔ ‎/64 گروه‌بندی می‌شود.",
+      "eventSubLeakDetected": "هشدار احتمال اشتراک‌گذاری اشتراک"
     },
     "xray": {
       "openvpnImport": {
@@ -2314,7 +2338,8 @@
         "dest": "مقصد",
         "inbound": "ورودی",
         "balancer": "بالانسر",
-        "useComma": "موارد جدا شده با کاما"
+        "useComma": "موارد جدا شده با کاما",
+        "targetUnavailable": "تا وقتی {tag} غیرفعال یا خارج از دسترس است، نادیده گرفته می‌شود."
       },
       "routing": {
         "dragToReorder": "برای تغییر ترتیب بکشید"
@@ -2480,7 +2505,19 @@
         "server": "سرور",
         "city": "شهر",
         "allCities": "همه شهرها",
-        "moveToTop": "انتقال به بالا"
+        "moveToTop": "انتقال به بالا",
+        "disableTitle": "{tag} غیرفعال شود؟",
+        "disableHeader": "تا وقتی دوباره فعالش کنید:",
+        "disableRule": "قانون {label} نادیده گرفته می‌شود",
+        "disableMasterRules": "قانون‌های پنل اصلی که نادیده گرفته می‌شوند: {n}",
+        "disableBalancer": "متعادل‌کنندهٔ {tag} از کار می‌افتد (مقصدی نمی‌ماند)",
+        "disableChained": "خروجی {tag} از کار می‌افتد (از طریق این خروجی وصل می‌شود)",
+        "disableDefault": "خروجی پیش‌فرض {tag} می‌شود",
+        "disableDefaultUntagged": "خروجی پیش‌فرض به یک خروجی بی‌نام {protocol} تغییر می‌کند",
+        "disableFallThrough": "ترافیک قانونِ نادیده‌گرفته‌شده به قانون منطبق بعدی یا خروجی پیش‌فرض می‌رود.",
+        "lastEnabled": "حداقل یک خروجی باید فعال بماند.",
+        "unavailable": "خارج از دسترس",
+        "unavailableVia": "از طریق {tag} وصل می‌شود که غیرفعال یا خارج از دسترس است."
       },
       "outboundSub": {
         "manage": "سابسکریپشن‌ها",
@@ -2804,7 +2841,9 @@
         "poolSize": "اندازه استخر"
       },
       "defaultOutbound": "خروجی پیش‌فرض",
-      "defaultOutboundDesc": "ترافیکی که با هیچ قانون مسیریابی جور نشود از این خروجی استفاده می‌کند (اولین خروجی در فهرست)."
+      "defaultOutboundDesc": "ترافیکی که با هیچ قانون مسیریابی جور نشود از این خروجی استفاده می‌کند (اولین خروجی در فهرست).",
+      "defaultOutboundSubscribed": "خروجی پیش‌فرض از یک سابسکریپشن می‌آید، چون خروجی آن اولین خروجی فعال فهرست است. می‌توانید این را در صفحه خروجی‌ها تغییر دهید.",
+      "untaggedOutbound": "بی‌نام · {protocol}"
     },
     "hosts": {
       "addressActions": {
@@ -3033,6 +3072,16 @@
       "tgid_prompt": "🆔 کاربر پیشفرض TG: {{ .ClientTGID }}\n\nشناسه عددی کاربر را برای اتصال به این کلاینت بفرستید، یا برای پاک کردن - / none را بفرستید.",
       "cancel": "❌ فرآیند لغو شد! \n\nمی‌توانید هر زمان که خواستید /start را دوباره اجرا کنید. 🔄",
       "error_add_client": "⚠️ خطا:\n\n {{ .error }}",
+      "flow_label": "🔀 جریان: {{ .Flow }}",
+      "flow_none": "هیچ",
+      "flow_scope_note": "جریان فقط روی ورودی‌های VLESS سازگار اعمال می‌شود؛ سایر ورودی‌های متصل از «هیچ» استفاده می‌کنند.",
+      "flow_attach_hint": "برای انتخاب جریان، یک ورودی VLESS سازگار متصل کنید.",
+      "flow_not_applicable": "جریان قابل اعمال نیست: هیچ ورودی متصلی از آن پشتیبانی نمی‌کند.",
+      "flow_check_failed": "⚠️ بررسی سازگاری جریان برای همه ورودی‌های متصل ممکن نشد.",
+      "flow_cleared": "جریان پاک شد: هیچ ورودی VLESS سازگاری متصل باقی نمانده است.",
+      "flow_not_supported": "جریان انتخاب‌شده توسط هیچ ورودی متصلی پشتیبانی نمی‌شود.",
+      "flow_saved_mismatch": "⚠️ کلاینت {{ .ClientEmail }} ذخیره شد، اما جریان درخواستی {{ .Requested }} اعمال نشد (فعلی: {{ .Actual }}).",
+      "flow_verify_failed": "⚠️ کلاینت {{ .ClientEmail }} ذخیره شد، اما بررسی جریان ناموفق بود: {{ .Error }}",
       "incorrect_input": "ورودی شما معتبر نیست.\nعبارت‌ها باید بدون فاصله باشند.\nمثال صحیح: aaaaaa\nمثال نادرست: aaa aaa 🚫",
       "broadcastAskText": "📤 ارسال گروهی: پیام خود را برای ارسال به کاربران بفرستید — متن، عکس، ویدیو، فایل یا یک آلبوم کامل.",
       "broadcastAlreadyRunning": "❗ یک ارسال گروهی در حال اجراست، تا پایان آن صبر کنید.",
@@ -3082,7 +3131,8 @@
       "guideAndroid": "🤖 <b>اندروید</b>\n۱. برنامه <b>v2rayNG</b> یا <b>Hiddify</b> را از گوگل‌پلی نصب کنید.\n۲. در همین ربات صفحه لینک‌های اشتراک را باز کنید و آدرس اشتراک خود را کپی کنید.\n۳. در برنامه روی <b>+</b> و سپس <b>Import from clipboard</b> بزنید.\n۴. اشتراک را به‌روزرسانی کنید، یک سرور انتخاب کنید و متصل شوید.",
       "guideWindows": "🪟 <b>ویندوز</b>\n۱. برنامه <b>Hiddify</b> یا <b>v2rayN</b> را نصب کنید.\n۲. در همین ربات صفحه لینک‌های اشتراک را باز کنید و آدرس اشتراک خود را کپی کنید.\n۳. در برنامه یک اشتراک اضافه کنید و آدرس را جای‌گذاری کنید.\n۴. اشتراک را به‌روزرسانی کنید، یک سرور انتخاب کنید و متصل شوید.",
       "guideMacos": "💻 <b>مک</b>\n۱. برنامه <b>Hiddify</b> یا <b>V2Box</b> را نصب کنید.\n۲. در همین ربات صفحه لینک‌های اشتراک را باز کنید و آدرس اشتراک خود را کپی کنید.\n۳. در برنامه یک اشتراک اضافه کنید و آدرس را جای‌گذاری کنید.\n۴. اشتراک را به‌روزرسانی کنید، یک سرور انتخاب کنید و متصل شوید.",
-      "guideLinux": "🐧 <b>لینوکس</b>\n۱. برنامه <b>Hiddify</b> (AppImage) یا <b>Nekoray</b> را نصب کنید.\n۲. در همین ربات صفحه لینک‌های اشتراک را باز کنید و آدرس اشتراک خود را کپی کنید.\n۳. در برنامه یک اشتراک اضافه کنید و آدرس را جای‌گذاری کنید.\n۴. اشتراک را به‌روزرسانی کنید، یک سرور انتخاب کنید و متصل شوید."
+      "guideLinux": "🐧 <b>لینوکس</b>\n۱. برنامه <b>Hiddify</b> (AppImage) یا <b>Nekoray</b> را نصب کنید.\n۲. در همین ربات صفحه لینک‌های اشتراک را باز کنید و آدرس اشتراک خود را کپی کنید.\n۳. در برنامه یک اشتراک اضافه کنید و آدرس را جای‌گذاری کنید.\n۴. اشتراک را به‌روزرسانی کنید، یک سرور انتخاب کنید و متصل شوید.",
+      "subLeakDetected": "احتمال اشتراک‌گذاری: {{ .Count }} آدرس متمایز (حد {{ .Limit }}) طی {{ .Hours }} ساعت"
     },
     "buttons": {
       "closeKeyboard": "❌ بستن کیبورد",
@@ -3158,6 +3208,8 @@
       "successfulOperation": "✅ انجام شد!",
       "errorOperation": "❗ خطا در عملیات.",
       "getInboundsFailed": "❌ دریافت ورودی‌ها با خطا مواجه شد.",
+      "inboundUnavailable": "❌ این ورودی دیگر در دسترس نیست.",
+      "inboundCannotHostClients": "❌ این ورودی نمی‌تواند کلاینت داشته باشد.",
       "getClientsFailed": "❌ دریافت مشتریان با شکست مواجه شد.",
       "canceled": "❌ {{ .Email }} : عملیات لغو شد.",
       "clientRefreshSuccess": "✅ {{ .Email }} : کلاینت با موفقیت تازه‌سازی شد.",

@@ -2179,7 +2179,31 @@
       "wechatReportTime": "报告时间",
       "wechatReportTimeDesc": "使用 Cron 表达式或 @daily 等预设。",
       "wechatEvents": "事件告警",
-      "wechatEventsDesc": "选择需要发送微信通知的面板事件，并设置告警阈值。"
+      "wechatEventsDesc": "选择需要发送微信通知的面板事件，并设置告警阈值。",
+      "postgresMaintenance": {
+        "title": "PostgreSQL Maintenance",
+        "descriptionText": "Runs only when public.clients exceeds all bloat thresholds and host safety checks pass. Uses the server's local timezone and requires explicit host enrollment.",
+        "time": "Maintenance time",
+        "timeDesc": "Daily server-local HH:mm window with a 5 minute grace. Changes apply without restarting the panel.",
+        "status": {
+          "disabled": "Disabled",
+          "ready": "Ready",
+          "not_configured": "Not configured",
+          "unsupported": "Unsupported",
+          "running": "Running",
+          "skipped": "Skipped",
+          "last_run_successful": "Last run successful",
+          "recovery_required": "Recovery required"
+        }
+      },
+      "postgresMaintenanceInvalidTime": "Enter the maintenance time as HH:mm in 24-hour format.",
+      "subLeakAlertEnable": "疑似共享订阅",
+      "subLeakAlertEnableDesc": "提醒不保证送达。外部通知服务会收到客户端邮箱及 IP 地址或 IPv6 /64 前缀的样本。使用多个地址可能是正常行为。",
+      "subLeakAlertMaxIPs": "不同地址数上限",
+      "subLeakAlertMaxIPsDesc": "达到容量上限时，计数可能仅为下限。",
+      "subLeakAlertWindowHours": "检测窗口（小时）",
+      "subLeakAlertWindowHoursDesc": "历史记录仅存于内存，重新加载、重启或淘汰条目时会丢失。IPv6 按 /64 分组。",
+      "eventSubLeakDetected": "疑似共享订阅"
     },
     "xray": {
       "openvpnImport": {
@@ -2314,7 +2338,8 @@
         "dest": "目的地址",
         "inbound": "入站",
         "balancer": "负载均衡",
-        "useComma": "逗号分隔的项目"
+        "useComma": "逗号分隔的项目",
+        "targetUnavailable": "{tag} 已禁用或不可用，此规则被跳过。"
       },
       "routing": {
         "dragToReorder": "拖动以重新排序"
@@ -2480,7 +2505,19 @@
         "server": "服务器",
         "city": "城市",
         "allCities": "所有城市",
-        "moveToTop": "移到顶部"
+        "moveToTop": "移到顶部",
+        "disableTitle": "禁用 {tag}？",
+        "disableHeader": "在重新启用之前：",
+        "disableRule": "规则 {label} 将被跳过",
+        "disableMasterRules": "被跳过的主面板规则：{n}",
+        "disableBalancer": "负载均衡器 {tag} 停用（没有剩余目标）",
+        "disableChained": "出站 {tag} 停用（它通过此出站连接）",
+        "disableDefault": "默认出站变为 {tag}",
+        "disableDefaultUntagged": "默认出站将变为一个无标签的 {protocol} 出站",
+        "disableFallThrough": "被跳过规则的流量会交给下一条匹配的规则，或交给默认出站。",
+        "lastEnabled": "至少要保留一个启用的出站。",
+        "unavailable": "不可用",
+        "unavailableVia": "它通过 {tag} 连接，而该出站已禁用或不可用。"
       },
       "outboundSub": {
         "manage": "订阅",
@@ -2804,7 +2841,9 @@
         "poolSize": "池大小"
       },
       "defaultOutbound": "默认出站",
-      "defaultOutboundDesc": "未匹配任何路由规则的流量走此出站（列表中的第一个出站）。"
+      "defaultOutboundDesc": "未匹配任何路由规则的流量走此出站（列表中的第一个出站）。",
+      "defaultOutboundSubscribed": "默认出站来自订阅，因为该订阅的出站是列表中第一个启用的出站。可在出站页面更改。",
+      "untaggedOutbound": "无标签 · {protocol}"
     },
     "hosts": {
       "addressActions": {
@@ -3033,6 +3072,16 @@
       "tgid_prompt": "🆔 默认 TG 用户：{{ .ClientTGID }}\n\n发送用户的数字 id 以绑定到此客户端，或发送 - / none 以清除。",
       "cancel": "❌ 进程已取消！\n\n您可以随时使用 /start 重新开始。 🔄",
       "error_add_client": "⚠️ 错误:\n\n {{ .error }}",
+      "flow_label": "🔀 流控: {{ .Flow }}",
+      "flow_none": "无",
+      "flow_scope_note": "流控仅适用于兼容的 VLESS 入站；其他已附加入站使用“无”。",
+      "flow_attach_hint": "附加兼容的 VLESS 入站以选择流控。",
+      "flow_not_applicable": "流控不适用：没有已附加的入站支持它。",
+      "flow_check_failed": "⚠️ 无法检查所有已附加入站的流控兼容性。",
+      "flow_cleared": "已清除流控：不再有兼容的 VLESS 入站附加。",
+      "flow_not_supported": "所选流控不受任何已附加入站支持。",
+      "flow_saved_mismatch": "⚠️ 客户端 {{ .ClientEmail }} 已保存，但无法应用请求的流控 {{ .Requested }}（实际：{{ .Actual }}）。",
+      "flow_verify_failed": "⚠️ 客户端 {{ .ClientEmail }} 已保存，但流控验证失败：{{ .Error }}",
       "incorrect_input": "您的输入无效。\n短语应连续输入，不能有空格。\n正确示例: aaaaaa\n错误示例: aaa aaa 🚫",
       "broadcastAskText": "📤 群发：请把要发给客户的消息发给我 — 文本、照片、视频、文件或整个相册都可以。",
       "broadcastAlreadyRunning": "❗ 已有群发正在进行，请等待其完成。",
@@ -3082,7 +3131,8 @@
       "guideAndroid": "🤖 <b>安卓</b>\n1. 从 Google Play 安装 <b>v2rayNG</b> 或 <b>Hiddify</b>。\n2. 在本机器人中打开订阅链接页面，复制您的订阅地址。\n3. 在应用中点击 <b>+</b> → <b>Import from clipboard</b>。\n4. 更新订阅，选择服务器并连接。",
       "guideWindows": "🪟 <b>Windows</b>\n1. 安装 <b>Hiddify</b> 或 <b>v2rayN</b>。\n2. 在本机器人中打开订阅链接页面，复制您的订阅地址。\n3. 在应用中添加订阅并粘贴地址。\n4. 更新订阅，选择服务器并连接。",
       "guideMacos": "💻 <b>macOS</b>\n1. 安装 <b>Hiddify</b> 或 <b>V2Box</b>。\n2. 在本机器人中打开订阅链接页面，复制您的订阅地址。\n3. 在应用中添加订阅并粘贴地址。\n4. 更新订阅，选择服务器并连接。",
-      "guideLinux": "🐧 <b>Linux</b>\n1. 安装 <b>Hiddify</b>（AppImage）或 <b>Nekoray</b>。\n2. 在本机器人中打开订阅链接页面，复制您的订阅地址。\n3. 在应用中添加订阅并粘贴地址。\n4. 更新订阅，选择服务器并连接。"
+      "guideLinux": "🐧 <b>Linux</b>\n1. 安装 <b>Hiddify</b>（AppImage）或 <b>Nekoray</b>。\n2. 在本机器人中打开订阅链接页面，复制您的订阅地址。\n3. 在应用中添加订阅并粘贴地址。\n4. 更新订阅，选择服务器并连接。",
+      "subLeakDetected": "疑似共享订阅：{{ .Hours }} 小时内有 {{ .Count }} 个不同地址（上限 {{ .Limit }}）"
     },
     "buttons": {
       "closeKeyboard": "❌ 关闭键盘",
@@ -3158,6 +3208,8 @@
       "successfulOperation": "✅ 成功！",
       "errorOperation": "❗ 操作错误。",
       "getInboundsFailed": "❌ 获取入站信息失败。",
+      "inboundUnavailable": "❌ 此入站已不可用。",
+      "inboundCannotHostClients": "❌ 此入站不能包含客户端。",
       "getClientsFailed": "❌ 获取客户失败。",
       "canceled": "❌ {{ .Email }}：操作已取消。",
       "clientRefreshSuccess": "✅ {{ .Email }}：客户端刷新成功。",
