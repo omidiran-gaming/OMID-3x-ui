@@ -44,9 +44,9 @@ def patch_entrypoint(repo: Path) -> None:
     text = path.read_text()
 
     panel_pattern = re.compile(
-        r"(?m)^(?P<indent>[ \t]*)PANEL_PORT=\$\(/app/x-ui setting -show(?:[ \t]+true)? 2>/dev/null \| grep -Eo 'port: \.\+' \| awk '\{print \$2\}'\)$"
+        r"(?m)^(?P<indent>[ \t]*)PANEL_PORT=\$\(/app/x-ui setting -show(?:[ \t]+true)? 2>/dev/null \| grep -Eo 'port: .+' \| awk '\{print \$2\}'\)$"
     )
-    if '[ -n "\${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"' not in text:
+    if '[ -n "${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"' not in text:
         panel_matches = list(panel_pattern.finditer(text))
         if len(panel_matches) != 1:
             fail(
@@ -59,7 +59,7 @@ def patch_entrypoint(repo: Path) -> None:
         replacement = (
             panel_line + "\n"
             + indent + "# Panel backend is behind Nginx in OMID public HTTPS mode.\n"
-            + indent + '[ -n "\${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"'
+            + indent + '[ -n "${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"'
         )
         text = text[:panel_match.start()] + replacement + text[panel_match.end():]
     if 'EXEMPT_PORTS="$EXEMPT_PORTS,2053"' not in text:
