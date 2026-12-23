@@ -43,14 +43,25 @@ def patch_entrypoint(repo: Path) -> None:
     path = repo / "DockerEntrypoint.sh"
     text = path.read_text()
 
-    panel_line = "    PANEL_PORT=$(/app/x-ui setting -show true 2>/dev/null | grep -Eo 'port: .+' | awk '{print $2}')"
-    if '[ -n "${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"' not in text:
-        text = replace_once(
-            text,
-            panel_line,
-            panel_line + '\n    # Panel backend is behind Nginx in OMID public HTTPS mode.\n    [ -n "${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"',
-            "DockerEntrypoint.sh panel port override",
+    panel_pattern = re.compile(
+        r"(?m)^(?P<indent>[ \t]*)PANEL_PORT=\$\(/app/x-ui setting -show(?:[ \t]+true)? 2>/dev/null \| grep -Eo 'port: \.\+' \| awk '\{print \$2\}'\)$"
+    )
+    if '[ -n "\${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"' not in text:
+        panel_matches = list(panel_pattern.finditer(text))
+        if len(panel_matches) != 1:
+            fail(
+                "DockerEntrypoint.sh panel port override: expected exactly one "
+                f"upstream anchor, found {len(panel_matches)}"
+            )
+        panel_match = panel_matches[0]
+        indent = panel_match.group("indent")
+        panel_line = panel_match.group(0)
+        replacement = (
+            panel_line + "\n"
+            + indent + "# Panel backend is behind Nginx in OMID public HTTPS mode.\n"
+            + indent + '[ -n "\${XUI_PORT:-}" ] && PANEL_PORT="$XUI_PORT"'
         )
+        text = text[:panel_match.start()] + replacement + text[panel_match.end():]
     if 'EXEMPT_PORTS="$EXEMPT_PORTS,2053"' not in text:
         exempt_line = '    [ -n "$PANEL_PORT" ] && EXEMPT_PORTS="$EXEMPT_PORTS,$PANEL_PORT"'
         text = replace_once(
@@ -222,17 +233,30 @@ func migrateLegacyLucitySubscriptionPaths() error {
         fail("db.go changed: InitDB() not found")
     if "migrateLegacyLucitySubscriptionPaths()" not in text[init_start:]:
         migration_call = (
+            "\t\tif err := migrateLegacyLucitySubscriptionPaths(); err != nil {\n"
+            "\t\t\treturn err\n"
+            "\t\t}\n"
+        )
+        legacy_migration_call = (
             "\tif err := migrateLegacyLucitySubscriptionPaths(); err != nil {\n"
             "\t\treturn err\n"
             "\t}\n\n"
         )
-        # Sanaei v3.11 moved first-user creation out of InitDB into
-        # database.EnsureFirstUser(), called from main.go. The stable point
-        # common to old and new InitDB implementations is immediately before
-        # runSeeders; retain the legacy initUser anchor as a fallback.
+        # Newer Sanaei versions run the schema and seeders inside initializeOn.
+        # Run the OMID path migration after the seeder block, once the settings
+        # table and default paths are guaranteed to exist.
+        seeders_block = (
+            "\t\tif err := runSeeders(isUsersEmpty); err != nil {\n"
+            "\t\t\treturn err\n"
+            "\t\t}\n"
+        )
         seeders_return = "\treturn runSeeders(isUsersEmpty)"
-        if text.count(seeders_return) == 1:
-            text = text.replace(seeders_return, migration_call + seeders_return, 1)
+        if text.count(seeders_block) == 1:
+            text = text.replace(seeders_block, seeders_block + "\n" + migration_call, 1)
+        elif text.count(seeders_block) > 1:
+            fail("db.go migration call: multiple runSeeders blocks found")
+        elif text.count(seeders_return) == 1:
+            text = text.replace(seeders_return, legacy_migration_call + seeders_return, 1)
         elif text.count(seeders_return) > 1:
             fail("db.go migration call: multiple runSeeders return anchors found")
         else:
@@ -240,7 +264,7 @@ func migrateLegacyLucitySubscriptionPaths() error {
             text = replace_once(
                 text,
                 legacy_init_user,
-                migration_call + legacy_init_user,
+                legacy_migration_call + legacy_init_user,
                 "db.go migration call",
             )
 
