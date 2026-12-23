@@ -30,6 +30,9 @@ def copy_runtime(overlay: Path, upstream: Path) -> None:
         overlay / "runtime" / "railway.json": upstream / "railway.json",
         overlay / "runtime" / "omid-gen-routes.sh": upstream / "omid-gen-routes.sh",
         overlay / "runtime" / "nginx" / "omid-proxy-common.conf": upstream / "nginx" / "omid-proxy-common.conf",
+        # Preserve OMID's Windows-only package files across the upstream tree mirror.
+        overlay / "runtime" / "windows" / "START-OMID.bat": upstream / "START-OMID.bat",
+        overlay / "runtime" / "windows" / "README-WINDOWS-FA.txt": upstream / "README-WINDOWS-FA.txt",
     }
     for src, dst in copies.items():
         if not src.is_file():
