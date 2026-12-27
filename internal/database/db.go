@@ -42,10 +42,18 @@ var (
 	db                   *gorm.DB
 	publishedDB          atomic.Pointer[gorm.DB]
 	connectionGeneration atomic.Uint64
+	restoreGeneration    atomic.Uint64
 )
 
 // ConnectionGeneration invalidates read histories when InitDB replaces the database pool.
 func ConnectionGeneration() uint64 { return connectionGeneration.Load() }
+
+// RestoreGeneration changes when a restore replaces the data. Unlike ConnectionGeneration it
+// stays put when a failed restore reopens the original database.
+func RestoreGeneration() uint64 { return restoreGeneration.Load() }
+
+// MarkRestored records that a restore replaced the data.
+func MarkRestored() { restoreGeneration.Add(1) }
 
 var backupSQLiteTimeout = 2 * time.Minute
 
@@ -95,6 +103,7 @@ func allModels() []any {
 		&model.NodePendingClientDelete{},
 		&model.NodeClientReplica{},
 		&model.NodePendingReplicaRetirement{},
+		&model.NodeRosterRemoval{},
 		&model.NodePendingDepletion{},
 		&model.OutboundSubscription{},
 		&model.SubBalancer{},
@@ -245,6 +254,7 @@ func initModels() error {
 	if err := migrateNodePendingClientDeleteNodeIdentitiesColumn(db); err != nil {
 		return err
 	}
+	unrecordedRemovals := predatesRosterRemovals(db)
 	models := allModels()
 	for _, mdl := range models {
 		if IsPostgres() && postgresModelSettled(mdl) {
@@ -256,6 +266,11 @@ func initModels() error {
 				continue
 			}
 			log.Printf("Error auto migrating model: %v", err)
+			return err
+		}
+	}
+	if unrecordedRemovals {
+		if err := markUnrecordedRosterRemovals(db); err != nil {
 			return err
 		}
 	}
@@ -275,6 +290,9 @@ func initModels() error {
 		return err
 	}
 	if err := pruneOrphanedClientInbounds(); err != nil {
+		return err
+	}
+	if err := pruneOrphanedRosterRemovals(); err != nil {
 		return err
 	}
 	if err := pruneOrphanedHosts(); err != nil {
