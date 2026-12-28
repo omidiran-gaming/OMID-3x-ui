@@ -159,13 +159,13 @@ func TestNodePBTrafficSnapshotParity(t *testing.T) {
 			},
 		},
 		InboundTraffic: []NodeInboundTraffic{
-			{ID: 1, Up: 1000, Down: 2000},
+			{ID: 1, Up: 1000, Down: 2000, CounterEpoch: 4},
 		},
 		Clients: []NodeClientTraffic{
 			{
 				ID: 10, InboundID: 1, Email: "u1@example.com", Enable: true,
 				Up: 300, Down: 700, Total: 10000, ExpiryTime: 1800000000000,
-				Reset: 30, ResetDay: 1, ResetWeekday: 0, ResetMax: 5, ResetCount: 2,
+				Reset: 30, ResetDay: 1, ResetWeekday: 0, ResetMax: 5, ResetCount: 2, CounterEpoch: 3,
 				LastOnline: 1700000000000,
 			},
 		},
@@ -489,6 +489,7 @@ func TestNodePBRemainingContractsParity(t *testing.T) {
 				SampledAt: 1700000000000, SampleAgeMillis: &age, ResourceScope: "host",
 				CpuPct: &cpu, PhysicalCores: &cores, MemUsedBytes: &memUsed, MemTotalBytes: &memTotal, UptimeSecs: &uptime,
 			},
+			Instance: "process-1", Below: []model.ServerRef{{Guid: "grandchild-1", Instance: "process-2"}, {Guid: "grandchild-2"}},
 		},
 	}
 	if got := NodeSummaryListFromProto(roundTripEnvelope(t, &nodepb.Envelope{

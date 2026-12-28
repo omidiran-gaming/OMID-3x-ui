@@ -69,6 +69,7 @@ var errRemoteResponseTooLarge = errors.New("remote response exceeds size limit")
 
 var (
 	errRemoteInboundNotFound    = errors.New("remote inbound not found")
+	errRemoteInboundMoved       = errors.New("the node has changed this inbound since the last sync")
 	errLegacyDeleteNeedsUpgrade = errors.New("legacy node reports client missing from storage; upgrade the node to verify runtime deletion")
 )
 
@@ -164,7 +165,7 @@ type Remote struct {
 	maxSnapshotAggregateBytes int64
 
 	mu             sync.RWMutex
-	remoteIDByTag  map[string]int
+	heldByTag      map[string]heldInbound // the node's inbounds by its own tags
 	adoptedAliases map[string]string
 	catalogFlight  *inboundCatalogFlight
 	catalogVersion uint64
@@ -200,11 +201,10 @@ type Remote struct {
 	// nodeCaps is nil until the first response, even if that response advertises no capabilities.
 	nodeCaps []string
 
-	// Per-node client honoring the TLS verify mode, built once and reused; a
-	// node config change drops the cached Remote so the next one rebuilds it.
-	clientOnce sync.Once
-	client     *http.Client
-	clientErr  error
+	// Per-node client honoring the TLS verify mode, reused once built; a node
+	// config change drops the cached Remote so the next one rebuilds it.
+	clientMu sync.Mutex
+	client   *http.Client
 
 	egressResolver NodeEgressResolver
 }
@@ -216,6 +216,8 @@ type RemoteInboundOption struct {
 	Listen   string         `json:"listen" example:"127.0.0.1"`
 	Protocol model.Protocol `json:"protocol" example:"vless"`
 	Port     int            `json:"port" example:"443"`
+	// OriginNodeGuid is the panelGuid of the server the inbound runs on; empty from older builds.
+	OriginNodeGuid string `json:"originNodeGuid,omitempty" example:"node-guid"`
 }
 
 func NewRemote(n *model.Node, r NodeEgressResolver) *Remote {
@@ -227,7 +229,7 @@ func NewRemote(n *model.Node, r NodeEgressResolver) *Remote {
 		maxSnapshotAggregateBytes: maxSnapshotAggregateBytes,
 		inboundRetryGeneration:    generation,
 		snapshotGate:              make(chan struct{}, 1),
-		remoteIDByTag:             make(map[string]int),
+		heldByTag:                 make(map[string]heldInbound),
 		adoptedAliases:            make(map[string]string),
 		pushedFP:                  make(map[string]pushedInboundState),
 		egressResolver:            r,
@@ -327,7 +329,7 @@ func (r *Remote) nodeSupports(ctx context.Context, capability string) (bool, err
 	caps := r.nodeCaps
 	r.mu.RUnlock()
 	if caps == nil {
-		if _, err := r.loadInboundCatalog(ctx, ""); err != nil {
+		if _, err := r.loadInboundCatalog(ctx, nil); err != nil {
 			return false, err
 		}
 		r.mu.RLock()
@@ -423,10 +425,16 @@ func (r *Remote) httpClient() (*http.Client, error) {
 		}
 		return HTTPClientForNode(r.node, proxyURL)
 	}
-	r.clientOnce.Do(func() {
-		r.client, r.clientErr = HTTPClientForNode(r.node, "")
-	})
-	return r.client, r.clientErr
+	r.clientMu.Lock()
+	defer r.clientMu.Unlock()
+	if r.client == nil {
+		client, err := HTTPClientForNode(r.node, "")
+		if err != nil {
+			return nil, err
+		}
+		r.client = client
+	}
+	return r.client, nil
 }
 
 func (r *Remote) baseURL() (string, error) {
@@ -584,6 +592,9 @@ func (r *Remote) doScopedRequestWithLimit(ctx context.Context, method, path stri
 	req.Header.Set(wirecodec.MasterPushHeader, "1")
 	if guid := currentMasterGuid(); guid != "" {
 		req.Header.Set(wirecodec.MasterGuidHeader, guid)
+	}
+	if IsScheduledReset(ctx) {
+		req.Header.Set(wirecodec.ScheduledResetHeader, "1")
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -829,17 +840,42 @@ func (r *snapshotBodyReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (r *Remote) resolveRemoteID(ctx context.Context, tag string) (int, error) {
-	if id, ok := r.cacheGetTag(tag); ok {
-		return id, nil
+// resolveRemoteID finds the node's id of ib by its tag. The node can have moved ib and given its tag to an
+// inbound of its own, so what the tag leads to has to be the one on record.
+func (r *Remote) resolveRemoteID(ctx context.Context, ib *model.Inbound) (int, error) {
+	id, found := r.InboundID(ib)
+	if !found {
+		if _, err := r.loadInboundCatalog(ctx, ib); err != nil {
+			return 0, err
+		}
+		id, found = r.InboundID(ib)
 	}
-	if _, err := r.loadInboundCatalog(ctx, tag); err != nil {
+	return r.confirmRemoteID(ctx, ib, id, found)
+}
+
+// confirmRemoteID checks what ib's tag led to against the record.
+func (r *Remote) confirmRemoteID(ctx context.Context, ib *model.Inbound, id int, found bool) (int, error) {
+	recorded, err := recordedRemoteID(ctx, ib)
+	switch {
+	case err != nil:
 		return 0, err
+	case recorded != 0 && recorded != id:
+		return 0, fmt.Errorf("%w: tag %q on node %s", errRemoteInboundMoved, ib.Tag, r.node.Name)
+	case !found:
+		return 0, fmt.Errorf("%w: tag %q on node %s", errRemoteInboundNotFound, ib.Tag, r.node.Name)
 	}
-	if id, ok := r.cacheGetTag(tag); ok {
-		return id, nil
+	return id, nil
+}
+
+// recordedRemoteID is the id the node last reported for the panel's inbound, 0 when it has not told one.
+func recordedRemoteID(ctx context.Context, ib *model.Inbound) (int, error) {
+	db := database.GetDB()
+	if ib.RemoteId > 0 || ib.Id <= 0 || db == nil {
+		return ib.RemoteId, nil
 	}
-	return 0, fmt.Errorf("%w: tag %q on node %s", errRemoteInboundNotFound, tag, r.node.Name)
+	var link model.NodeInboundLink
+	err := db.WithContext(ctx).Select("remote_id").Where("inbound_id = ?", ib.Id).Limit(1).Find(&link).Error
+	return link.RemoteId, err
 }
 
 // nodeInboundTagPrefix is the central-panel alias for an inbound on nodeID.
@@ -858,67 +894,21 @@ func stripNodeInboundTagPrefix(nodeID int, tag string) string {
 	return tag
 }
 
-// cacheGetTag looks up a remote inbound id by tag, tolerating an n<id>- prefix
-// that lives on only one of the two panels: the node may carry the bare tag
-// while the central panel stores the prefixed form, or vice versa.
-func (r *Remote) cacheGetTag(tag string) (int, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.cachedTagID(tag)
-}
-
-// cachedTagID requires r.mu to be held.
-func (r *Remote) cachedTagID(tag string) (int, bool) {
-	return lookupRemoteTag(r.remoteIDByTag, tag, nodeInboundTagPrefix(r.node.Id))
-}
-
-func lookupRemoteTag(ids map[string]int, tag, prefix string) (int, bool) {
-	if id, ok := ids[tag]; ok {
-		return id, true
-	}
-	if stripped, found := strings.CutPrefix(tag, prefix); found {
-		id, ok := ids[stripped]
-		return id, ok
-	}
-	id, ok := ids[prefix+tag]
-	return id, ok
-}
-
-func (r *Remote) cacheSet(tag string, id int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	previous, known := r.cachedTagID(tag)
-	r.remoteIDByTag[tag] = id
-	// Settings-only pushes do not supersede the catalog's ID mapping.
-	if !known || previous != id {
-		r.catalogVersion++
-	}
-}
-
-func (r *Remote) cacheDel(tag string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.remoteIDByTag, tag)
-	delete(r.pushedFP, tag)
-	delete(r.inboundRetries, tag)
-	r.catalogVersion++
-}
-
 func (r *Remote) ListRemoteTags(ctx context.Context) ([]string, error) {
-	if _, err := r.loadInboundCatalog(ctx, ""); err != nil {
+	if _, err := r.loadInboundCatalog(ctx, nil); err != nil {
 		return nil, err
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	tags := make([]string, 0, len(r.remoteIDByTag))
-	for tag := range r.remoteIDByTag {
+	tags := make([]string, 0, len(r.heldByTag))
+	for tag := range r.heldByTag {
 		tags = append(tags, tag)
 	}
 	return tags, nil
 }
 
 func (r *Remote) ListInboundOptions(ctx context.Context) ([]RemoteInboundOption, error) {
-	list, err := r.loadInboundCatalog(ctx, "")
+	list, err := r.loadInboundCatalog(ctx, nil)
 	return slices.Clone(list), err
 }
 
@@ -938,7 +928,7 @@ func (r *Remote) AddInbound(ctx context.Context, ib *model.Inbound) error {
 	}
 	if env.pb != nil {
 		if created := env.pb.GetInbound(); created != nil && created.Id > 0 && created.Tag != "" {
-			r.cacheSet(created.Tag, int(created.Id))
+			r.noteHeld(created.Tag, int(created.Id))
 		}
 	} else if len(env.Obj) > 0 {
 		var created struct {
@@ -946,7 +936,7 @@ func (r *Remote) AddInbound(ctx context.Context, ib *model.Inbound) error {
 			Tag string `json:"tag"`
 		}
 		if err := json.Unmarshal(env.Obj, &created); err == nil && created.Id > 0 && created.Tag != "" {
-			r.cacheSet(created.Tag, created.Id)
+			r.noteHeld(created.Tag, created.Id)
 		}
 	}
 	r.recordPushedInbound(ib)
@@ -954,7 +944,7 @@ func (r *Remote) AddInbound(ctx context.Context, ib *model.Inbound) error {
 }
 
 func (r *Remote) DelInbound(ctx context.Context, ib *model.Inbound) error {
-	id, err := r.resolveRemoteID(ctx, ib.Tag)
+	id, err := r.resolveRemoteID(ctx, ib)
 	if errors.Is(err, errRemoteInboundNotFound) {
 		r.ForgetInbound(ib.Tag)
 		return nil
@@ -962,21 +952,32 @@ func (r *Remote) DelInbound(ctx context.Context, ib *model.Inbound) error {
 	if err != nil {
 		return err
 	}
+	return r.DropInbound(ctx, id, ib.Tag)
+}
+
+// DropInbound deletes the node's inbound id, which either side knows by tag.
+func (r *Remote) DropInbound(ctx context.Context, id int, tag string) error {
 	if _, err := r.do(ctx, http.MethodPost, "panel/api/inbounds/del/"+strconv.Itoa(id), nil); err != nil {
 		return err
 	}
-	r.ForgetInbound(ib.Tag)
+	r.ForgetInbound(tag)
 	return nil
 }
 
 func (r *Remote) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound) error {
-	id, err := r.resolveRemoteID(ctx, oldIb.Tag)
-	if errors.Is(err, errRemoteInboundNotFound) {
+	id, err := r.resolveRemoteID(ctx, oldIb)
+	// A node that lost an inbound of a server below it gets it back from there, not as one of its own.
+	if errors.Is(err, errRemoteInboundNotFound) && r.node.ServerBelow(oldIb.OriginNodeGuid) == "" {
 		return r.AddInbound(ctx, newIb)
 	}
 	if err != nil {
 		return err
 	}
+	return r.updateInboundAt(ctx, id, oldIb.Tag, newIb)
+}
+
+// updateInboundAt pushes newIb over the node's inbound id, which the panel had pushed as oldTag.
+func (r *Remote) updateInboundAt(ctx context.Context, id int, oldTag string, newIb *model.Inbound) error {
 	if err := r.checkInboundCapabilities(ctx, newIb); err != nil {
 		return err
 	}
@@ -997,16 +998,19 @@ func (r *Remote) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound)
 	if _, err := r.doWithTimeout(ctx, http.MethodPost, "panel/api/inbounds/update/"+strconv.Itoa(id), payload, inboundPushTimeout(ctx)); err != nil {
 		return err
 	}
-	if oldIb.Tag != newIb.Tag {
-		r.cacheDel(oldIb.Tag)
+	if oldTag != newIb.Tag {
+		r.mu.Lock()
+		delete(r.pushedFP, oldTag)
+		delete(r.inboundRetries, oldTag)
+		r.mu.Unlock()
 	}
-	r.cacheSet(newIb.Tag, id)
+	r.noteHeld(newIb.Tag, id)
 	r.recordPushedInbound(newIb)
 	return nil
 }
 
 func (r *Remote) SetInboundSubSortIndex(ctx context.Context, ib *model.Inbound, index int) error {
-	id, err := r.resolveRemoteID(ctx, ib.Tag)
+	id, err := r.resolveRemoteID(ctx, ib)
 	if err != nil {
 		return err
 	}
@@ -1100,7 +1104,7 @@ func (r *Remote) forgetInbound(tag string, forgetRetry bool) {
 	forget := func(t string) {
 		t = strings.TrimPrefix(t, prefix)
 		for _, form := range []string{t, prefix + t} {
-			delete(r.remoteIDByTag, form)
+			delete(r.heldByTag, form)
 			delete(r.pushedFP, form)
 			if forgetRetry {
 				delete(r.inboundRetries, form)
@@ -1136,8 +1140,7 @@ func (r *Remote) AdoptInboundAlias(ib *model.Inbound, remote RemoteInboundOption
 		}
 	}
 	r.mu.Lock()
-	r.remoteIDByTag[remote.Tag] = remote.Id
-	r.remoteIDByTag[ib.Tag] = remote.Id
+	r.heldByTag[remote.Tag] = heldInbound{id: remote.Id, origin: remote.OriginNodeGuid}
 	r.adoptedAliases[ib.Tag] = remote.Tag
 	r.catalogVersion++
 	if accept {
@@ -1184,6 +1187,7 @@ type pushedInboundClient struct {
 
 type pushedInboundState struct {
 	inboundID    int
+	origin       string
 	fingerprint  string
 	clients      []pushedInboundClient
 	clientsKnown bool
@@ -1196,6 +1200,7 @@ func stampPushedInbound(ib *model.Inbound, nodeID int) pushedInboundState {
 	err := json.Unmarshal([]byte(ib.Settings), &settings)
 	return pushedInboundState{
 		inboundID:    ib.Id,
+		origin:       ib.OriginNodeGuid,
 		fingerprint:  wireFingerprint(wireInbound(ib, nodeID)),
 		clients:      settings.Clients,
 		clientsKnown: err == nil,
@@ -1245,31 +1250,31 @@ func remoteClientApplyResult(env *envelope, err error) (ClientApplyResult, error
 }
 
 func (r *Remote) AddClient(ctx context.Context, ib *model.Inbound, client model.Client) (ClientApplyResult, error) {
-	id, err := r.resolveRemoteID(ctx, ib.Tag)
+	id, err := r.resolveRemoteID(ctx, ib)
 	if err != nil {
 		return ClientApplyResult{}, fmt.Errorf("remote AddClient: resolve tag %q: %w", ib.Tag, err)
 	}
 	return remoteClientApplyResult(r.postClientAdd(ctx, []int{id}, client))
 }
 
-// AddClientGroup returns the subset of tags acknowledged by one existing add RPC.
-func (r *Remote) AddClientGroup(ctx context.Context, tags []string, client json.RawMessage) (ClientApplyResult, []bool, error) {
+// AddClientGroup returns the subset of inbounds acknowledged by one existing add RPC.
+func (r *Remote) AddClientGroup(ctx context.Context, inbounds []*model.Inbound, client json.RawMessage) (ClientApplyResult, []bool, error) {
 	var refreshErr error
-	for _, tag := range tags {
-		if id, ok := r.cacheGetTag(tag); !ok || id <= 0 {
-			_, refreshErr = r.loadInboundCatalog(ctx, "")
+	for _, ib := range inbounds {
+		if id, ok := r.InboundID(ib); !ok || id <= 0 {
+			_, refreshErr = r.loadInboundCatalog(ctx, nil)
 			break
 		}
 	}
-	ids := make([]int, 0, len(tags))
-	acknowledged := make([]bool, len(tags))
-	seen := make(map[int]struct{}, len(tags))
+	ids := make([]int, 0, len(inbounds))
+	acknowledged := make([]bool, len(inbounds))
+	seen := make(map[int]struct{}, len(inbounds))
 	var missing []error
-	r.mu.RLock()
-	for i, tag := range tags {
-		id, ok := r.cachedTagID(tag)
-		if !ok || id <= 0 {
-			missing = append(missing, fmt.Errorf("%w: tag %q on node %s", errRemoteInboundNotFound, tag, r.node.Name))
+	for i, ib := range inbounds {
+		held, ok := r.InboundID(ib)
+		id, err := r.confirmRemoteID(ctx, ib, held, ok && held > 0)
+		if err != nil {
+			missing = append(missing, err)
 			continue
 		}
 		acknowledged[i] = true
@@ -1278,7 +1283,6 @@ func (r *Remote) AddClientGroup(ctx context.Context, tags []string, client json.
 			seen[id] = struct{}{}
 		}
 	}
-	r.mu.RUnlock()
 	unresolved := errors.Join(refreshErr, errors.Join(missing...))
 	if len(ids) == 0 {
 		return ClientApplyResult{}, nil, unresolved
@@ -1335,7 +1339,7 @@ func (r *Remote) DeleteUser(ctx context.Context, ib *model.Inbound, email string
 	if email == "" {
 		return ClientApplyResult{}, nil
 	}
-	id, err := r.resolveRemoteID(ctx, ib.Tag)
+	id, err := r.resolveRemoteID(ctx, ib)
 	if err != nil {
 		// Can't confirm the delete reached the node — surface it so the caller
 		// marks the node dirty and a reconcile converges, instead of silently
@@ -1543,7 +1547,7 @@ func (r *Remote) UpdateUser(ctx context.Context, ib *model.Inbound, oldEmail str
 	if oldEmail == "" {
 		oldEmail = payload.Email
 	}
-	id, err := r.resolveRemoteID(ctx, ib.Tag)
+	id, err := r.resolveRemoteID(ctx, ib)
 	if err != nil {
 		return ClientApplyResult{}, err
 	}
@@ -1568,7 +1572,7 @@ func (r *Remote) SupportsDepletionCutoff(ctx context.Context, recheckLegacy bool
 	if err != nil || supported || !recheckLegacy {
 		return supported, err
 	}
-	if _, err := r.loadInboundCatalog(ctx, ""); err != nil {
+	if _, err := r.loadInboundCatalog(ctx, nil); err != nil {
 		return false, err
 	}
 	return r.nodeSupports(ctx, wirecodec.CapDepletionCutoff)
@@ -1716,6 +1720,15 @@ func (r *Remote) GetDescendants(ctx context.Context) ([]model.NodeSummary, error
 	return out, nil
 }
 
+type scheduledResetKey struct{}
+
+// WithScheduledReset has the resets made with ctx tell the node that they belong to the reset cycle.
+func WithScheduledReset(ctx context.Context) context.Context {
+	return context.WithValue(ctx, scheduledResetKey{}, true)
+}
+
+func IsScheduledReset(ctx context.Context) bool { return ctx.Value(scheduledResetKey{}) != nil }
+
 func (r *Remote) ResetClientTraffic(ctx context.Context, _ *model.Inbound, email string) error {
 	_, err := r.do(ctx, http.MethodPost,
 		"panel/api/clients/resetTraffic/"+url.PathEscape(email), nil)
@@ -1732,13 +1745,8 @@ func (r *Remote) ResetClientTraffics(ctx context.Context, emails []string) error
 	return err
 }
 
-func (r *Remote) ResetAllTraffics(ctx context.Context) error {
-	_, err := r.do(ctx, http.MethodPost, "panel/api/inbounds/resetAllTraffics", nil)
-	return err
-}
-
 func (r *Remote) ResetInboundTraffic(ctx context.Context, ib *model.Inbound) error {
-	id, err := r.resolveRemoteID(ctx, ib.Tag)
+	id, err := r.resolveRemoteID(ctx, ib)
 	if err != nil {
 		return fmt.Errorf("remote ResetInboundTraffic: resolve tag %q: %w", ib.Tag, err)
 	}
@@ -1752,6 +1760,8 @@ type TrafficSnapshot struct {
 	Inbounds           []*model.Inbound
 	OnlineEmails       []string
 	ManagedAliases     []string
+	// HeldBackOrigin names the server some inbounds were left out of, so what the panel has of it stays.
+	HeldBackOrigin string
 	// OnlineTree is the node's GUID-keyed online subtree (its own clients under
 	// its panelGuid plus every descendant under theirs). Preferred over the flat
 	// OnlineEmails so the master can attribute deeply nested clients to the real
@@ -1764,6 +1774,8 @@ type TrafficSnapshot struct {
 	ActiveInboundTree     map[string][]string
 	LegacyInboundActivity bool
 	LastOnlineMap         map[string]int64
+	// ConfigSequence counts the node's config changes; 0 from a build that does not send it.
+	ConfigSequence int64
 	// HostGroups carries the node's per-inbound host overrides (TLS/SNI/
 	// fingerprint), fetched only when the snapshot holds a not-yet-adopted tag.
 	HostGroups []*entity.HostGroup
@@ -1794,6 +1806,27 @@ func nodeEndpointUnsupported(err error) bool {
 	var status *remoteHTTPError
 	return errors.As(err, &status) &&
 		(status.code == http.StatusNotFound || status.code == http.StatusMethodNotAllowed)
+}
+
+func (r *Remote) scopeServerKeys(snap *TrafficSnapshot) {
+	for _, ib := range snap.Inbounds {
+		if ib != nil {
+			ib.OriginNodeGuid = r.node.ScopedKey(ib.OriginNodeGuid)
+		}
+	}
+	snap.OnlineTree = scopedServerKeys(r.node, snap.OnlineTree)
+	snap.ActiveInboundTree = scopedServerKeys(r.node, snap.ActiveInboundTree)
+}
+
+func scopedServerKeys[V any](node *model.Node, byServer map[string]V) map[string]V {
+	if byServer == nil {
+		return nil
+	}
+	scoped := make(map[string]V, len(byServer))
+	for key, value := range byServer {
+		scoped[node.ScopedKey(key)] = value
+	}
+	return scoped
 }
 
 func (r *Remote) fetchLegacyTrafficSnapshot(ctx context.Context) (*TrafficSnapshot, error) {
@@ -1861,6 +1894,7 @@ func (r *Remote) fetchLegacyTrafficSnapshot(ctx context.Context) (*TrafficSnapsh
 		_ = decodeCappedValues(envActiveInbounds.Obj, &snap.ActiveInboundTree, maxNodeMapValues)
 	}
 
+	r.scopeServerKeys(snap)
 	return snap, nil
 }
 
@@ -1871,8 +1905,9 @@ func (r *Remote) fetchLegacyTrafficSnapshot(ctx context.Context) (*TrafficSnapsh
 // other master's) delta accounting over the node snapshot stays intact.
 func (r *Remote) PushGlobalClientTraffics(ctx context.Context, masterGuid string, traffics []*xray.ClientTraffic) error {
 	var payload any = map[string]any{
-		"masterGuid": masterGuid,
-		"traffics":   traffics,
+		"masterGuid":    masterGuid,
+		"traffics":      traffics,
+		"judgesByEpoch": true,
 	}
 	if r.nodeSupportsProtobuf() {
 		items := make([]*nodepb.ClientTraffic, len(traffics))
@@ -1882,8 +1917,9 @@ func (r *Remote) PushGlobalClientTraffics(ctx context.Context, masterGuid string
 			}
 		}
 		payload = &nodepb.PushClientTrafficsRequest{
-			MasterGuid: masterGuid,
-			Traffics:   items,
+			MasterGuid:    masterGuid,
+			Traffics:      items,
+			JudgesByEpoch: true,
 		}
 	}
 	_, err := r.do(ctx, http.MethodPost, "panel/api/inbounds/pushClientTraffics", payload)
@@ -2107,7 +2143,7 @@ func (r *Remote) FetchClientIpsByGuid(ctx context.Context) (map[string]map[strin
 	}
 	if env.pb != nil {
 		if m := env.pb.GetClientIpsByGuid(); m != nil {
-			return ClientIPsByGuidFromProto(m), nil
+			return scopedServerKeys(r.node, ClientIPsByGuidFromProto(m)), nil
 		}
 		return map[string]map[string][]model.ClientIpEntry{}, nil
 	}
@@ -2117,5 +2153,5 @@ func (r *Remote) FetchClientIpsByGuid(ctx context.Context) (map[string]map[strin
 			return nil, fmt.Errorf("decode client ips by guid: %w", err)
 		}
 	}
-	return out, nil
+	return scopedServerKeys(r.node, out), nil
 }

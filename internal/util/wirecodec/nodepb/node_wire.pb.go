@@ -1248,15 +1248,16 @@ func (x *InboundList) GetItems() []*Inbound {
 }
 
 type RemoteInboundOption struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	Tag           string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
-	Remark        string                 `protobuf:"bytes,3,opt,name=remark,proto3" json:"remark,omitempty"`
-	Listen        string                 `protobuf:"bytes,4,opt,name=listen,proto3" json:"listen,omitempty"`
-	Protocol      string                 `protobuf:"bytes,5,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	Port          int32                  `protobuf:"varint,6,opt,name=port,proto3" json:"port,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Tag            string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
+	Remark         string                 `protobuf:"bytes,3,opt,name=remark,proto3" json:"remark,omitempty"`
+	Listen         string                 `protobuf:"bytes,4,opt,name=listen,proto3" json:"listen,omitempty"`
+	Protocol       string                 `protobuf:"bytes,5,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Port           int32                  `protobuf:"varint,6,opt,name=port,proto3" json:"port,omitempty"`
+	OriginNodeGuid string                 `protobuf:"bytes,7,opt,name=origin_node_guid,json=originNodeGuid,proto3" json:"origin_node_guid,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RemoteInboundOption) Reset() {
@@ -1329,6 +1330,13 @@ func (x *RemoteInboundOption) GetPort() int32 {
 		return x.Port
 	}
 	return 0
+}
+
+func (x *RemoteInboundOption) GetOriginNodeGuid() string {
+	if x != nil {
+		return x.OriginNodeGuid
+	}
+	return ""
 }
 
 type RemoteInboundOptionList struct {
@@ -1568,6 +1576,7 @@ type NodeInboundTraffic struct {
 	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	Up            int64                  `protobuf:"varint,2,opt,name=up,proto3" json:"up,omitempty"`
 	Down          int64                  `protobuf:"varint,3,opt,name=down,proto3" json:"down,omitempty"`
+	CounterEpoch  int64                  `protobuf:"varint,4,opt,name=counter_epoch,json=counterEpoch,proto3" json:"counter_epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1623,6 +1632,13 @@ func (x *NodeInboundTraffic) GetDown() int64 {
 	return 0
 }
 
+func (x *NodeInboundTraffic) GetCounterEpoch() int64 {
+	if x != nil {
+		return x.CounterEpoch
+	}
+	return 0
+}
+
 type NodeClientTraffic struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1639,6 +1655,7 @@ type NodeClientTraffic struct {
 	ResetMax      int32                  `protobuf:"varint,12,opt,name=reset_max,json=resetMax,proto3" json:"reset_max,omitempty"`
 	ResetCount    int32                  `protobuf:"varint,13,opt,name=reset_count,json=resetCount,proto3" json:"reset_count,omitempty"`
 	LastOnline    int64                  `protobuf:"varint,14,opt,name=last_online,json=lastOnline,proto3" json:"last_online,omitempty"`
+	CounterEpoch  int64                  `protobuf:"varint,15,opt,name=counter_epoch,json=counterEpoch,proto3" json:"counter_epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1771,6 +1788,13 @@ func (x *NodeClientTraffic) GetLastOnline() int64 {
 	return 0
 }
 
+func (x *NodeClientTraffic) GetCounterEpoch() int64 {
+	if x != nil {
+		return x.CounterEpoch
+	}
+	return 0
+}
+
 type NodeTrafficSnapshotV1 struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
 	Version               int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
@@ -1785,8 +1809,10 @@ type NodeTrafficSnapshotV1 struct {
 	OnlineTree            *StringListMap         `protobuf:"bytes,10,opt,name=online_tree,json=onlineTree,proto3,oneof" json:"online_tree,omitempty"`
 	ActiveInboundTree     *StringListMap         `protobuf:"bytes,11,opt,name=active_inbound_tree,json=activeInboundTree,proto3,oneof" json:"active_inbound_tree,omitempty"`
 	LastOnlineMap         *LastOnlineMap         `protobuf:"bytes,12,opt,name=last_online_map,json=lastOnlineMap,proto3,oneof" json:"last_online_map,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Grows with every config change of the node; a drop means its database was restored.
+	ConfigSequence int64 `protobuf:"varint,13,opt,name=config_sequence,json=configSequence,proto3" json:"config_sequence,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *NodeTrafficSnapshotV1) Reset() {
@@ -1901,6 +1927,13 @@ func (x *NodeTrafficSnapshotV1) GetLastOnlineMap() *LastOnlineMap {
 		return x.LastOnlineMap
 	}
 	return nil
+}
+
+func (x *NodeTrafficSnapshotV1) GetConfigSequence() int64 {
+	if x != nil {
+		return x.ConfigSequence
+	}
+	return 0
 }
 
 // Master -> Node inbound requests.
@@ -2258,9 +2291,11 @@ func (x *GuardedRemarkResult) GetDeleteFenceBlocked() bool {
 }
 
 type PushClientTrafficsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MasterGuid    string                 `protobuf:"bytes,1,opt,name=master_guid,json=masterGuid,proto3" json:"master_guid,omitempty"`
-	Traffics      []*ClientTraffic       `protobuf:"bytes,2,rep,name=traffics,proto3" json:"traffics,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	MasterGuid string                 `protobuf:"bytes,1,opt,name=master_guid,json=masterGuid,proto3" json:"master_guid,omitempty"`
+	Traffics   []*ClientTraffic       `protobuf:"bytes,2,rep,name=traffics,proto3" json:"traffics,omitempty"`
+	// The master tells a renewal of the node by its counter epoch, so the node may take over reset_count.
+	JudgesByEpoch bool `protobuf:"varint,3,opt,name=judges_by_epoch,json=judgesByEpoch,proto3" json:"judges_by_epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2307,6 +2342,13 @@ func (x *PushClientTrafficsRequest) GetTraffics() []*ClientTraffic {
 		return x.Traffics
 	}
 	return nil
+}
+
+func (x *PushClientTrafficsRequest) GetJudgesByEpoch() bool {
+	if x != nil {
+		return x.JudgesByEpoch
+	}
+	return false
 }
 
 // Client management requests and responses.
@@ -4296,6 +4338,8 @@ type NodeSummary struct {
 	Enabled       *bool                  `protobuf:"varint,14,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	BasePath      string                 `protobuf:"bytes,15,opt,name=base_path,json=basePath,proto3" json:"base_path,omitempty"`
 	Telemetry     *NodeTelemetry         `protobuf:"bytes,16,opt,name=telemetry,proto3,oneof" json:"telemetry,omitempty"`
+	Below         []*ServerRef           `protobuf:"bytes,17,rep,name=below,proto3" json:"below,omitempty"`
+	Instance      string                 `protobuf:"bytes,18,opt,name=instance,proto3" json:"instance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4442,6 +4486,72 @@ func (x *NodeSummary) GetTelemetry() *NodeTelemetry {
 	return nil
 }
 
+func (x *NodeSummary) GetBelow() []*ServerRef {
+	if x != nil {
+		return x.Below
+	}
+	return nil
+}
+
+func (x *NodeSummary) GetInstance() string {
+	if x != nil {
+		return x.Instance
+	}
+	return ""
+}
+
+type ServerRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Guid          string                 `protobuf:"bytes,1,opt,name=guid,proto3" json:"guid,omitempty"`
+	Instance      string                 `protobuf:"bytes,2,opt,name=instance,proto3" json:"instance,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServerRef) Reset() {
+	*x = ServerRef{}
+	mi := &file_node_wire_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServerRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServerRef) ProtoMessage() {}
+
+func (x *ServerRef) ProtoReflect() protoreflect.Message {
+	mi := &file_node_wire_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServerRef.ProtoReflect.Descriptor instead.
+func (*ServerRef) Descriptor() ([]byte, []int) {
+	return file_node_wire_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *ServerRef) GetGuid() string {
+	if x != nil {
+		return x.Guid
+	}
+	return ""
+}
+
+func (x *ServerRef) GetInstance() string {
+	if x != nil {
+		return x.Instance
+	}
+	return ""
+}
+
 type NodeSummaryList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*NodeSummary         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -4451,7 +4561,7 @@ type NodeSummaryList struct {
 
 func (x *NodeSummaryList) Reset() {
 	*x = NodeSummaryList{}
-	mi := &file_node_wire_proto_msgTypes[53]
+	mi := &file_node_wire_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4463,7 +4573,7 @@ func (x *NodeSummaryList) String() string {
 func (*NodeSummaryList) ProtoMessage() {}
 
 func (x *NodeSummaryList) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[53]
+	mi := &file_node_wire_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4476,7 +4586,7 @@ func (x *NodeSummaryList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeSummaryList.ProtoReflect.Descriptor instead.
 func (*NodeSummaryList) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{53}
+	return file_node_wire_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *NodeSummaryList) GetItems() []*NodeSummary {
@@ -4498,7 +4608,7 @@ type NetworkTrafficSelection struct {
 
 func (x *NetworkTrafficSelection) Reset() {
 	*x = NetworkTrafficSelection{}
-	mi := &file_node_wire_proto_msgTypes[54]
+	mi := &file_node_wire_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4510,7 +4620,7 @@ func (x *NetworkTrafficSelection) String() string {
 func (*NetworkTrafficSelection) ProtoMessage() {}
 
 func (x *NetworkTrafficSelection) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[54]
+	mi := &file_node_wire_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4523,7 +4633,7 @@ func (x *NetworkTrafficSelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkTrafficSelection.ProtoReflect.Descriptor instead.
 func (*NetworkTrafficSelection) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{54}
+	return file_node_wire_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *NetworkTrafficSelection) GetMode() string {
@@ -4568,7 +4678,7 @@ type NodeOnlineHost struct {
 
 func (x *NodeOnlineHost) Reset() {
 	*x = NodeOnlineHost{}
-	mi := &file_node_wire_proto_msgTypes[55]
+	mi := &file_node_wire_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4580,7 +4690,7 @@ func (x *NodeOnlineHost) String() string {
 func (*NodeOnlineHost) ProtoMessage() {}
 
 func (x *NodeOnlineHost) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[55]
+	mi := &file_node_wire_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4593,7 +4703,7 @@ func (x *NodeOnlineHost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeOnlineHost.ProtoReflect.Descriptor instead.
 func (*NodeOnlineHost) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{55}
+	return file_node_wire_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *NodeOnlineHost) GetAgeMs() int64 {
@@ -4648,7 +4758,7 @@ type NodeOnlineReport struct {
 
 func (x *NodeOnlineReport) Reset() {
 	*x = NodeOnlineReport{}
-	mi := &file_node_wire_proto_msgTypes[56]
+	mi := &file_node_wire_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4660,7 +4770,7 @@ func (x *NodeOnlineReport) String() string {
 func (*NodeOnlineReport) ProtoMessage() {}
 
 func (x *NodeOnlineReport) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[56]
+	mi := &file_node_wire_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4673,7 +4783,7 @@ func (x *NodeOnlineReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeOnlineReport.ProtoReflect.Descriptor instead.
 func (*NodeOnlineReport) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{56}
+	return file_node_wire_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *NodeOnlineReport) GetHosts() map[string]*NodeOnlineHost {
@@ -4741,7 +4851,7 @@ type ServerStatus struct {
 
 func (x *ServerStatus) Reset() {
 	*x = ServerStatus{}
-	mi := &file_node_wire_proto_msgTypes[57]
+	mi := &file_node_wire_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4753,7 +4863,7 @@ func (x *ServerStatus) String() string {
 func (*ServerStatus) ProtoMessage() {}
 
 func (x *ServerStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[57]
+	mi := &file_node_wire_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4766,7 +4876,7 @@ func (x *ServerStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerStatus.ProtoReflect.Descriptor instead.
 func (*ServerStatus) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{57}
+	return file_node_wire_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ServerStatus) GetNetworkInterface() *NetworkTrafficSelection {
@@ -5080,7 +5190,7 @@ type ServerStatusResponse struct {
 
 func (x *ServerStatusResponse) Reset() {
 	*x = ServerStatusResponse{}
-	mi := &file_node_wire_proto_msgTypes[58]
+	mi := &file_node_wire_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5092,7 +5202,7 @@ func (x *ServerStatusResponse) String() string {
 func (*ServerStatusResponse) ProtoMessage() {}
 
 func (x *ServerStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[58]
+	mi := &file_node_wire_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5105,7 +5215,7 @@ func (x *ServerStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerStatusResponse.ProtoReflect.Descriptor instead.
 func (*ServerStatusResponse) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{58}
+	return file_node_wire_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ServerStatusResponse) GetStatus() *ServerStatus {
@@ -5166,7 +5276,7 @@ type HostGroup struct {
 
 func (x *HostGroup) Reset() {
 	*x = HostGroup{}
-	mi := &file_node_wire_proto_msgTypes[59]
+	mi := &file_node_wire_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5178,7 +5288,7 @@ func (x *HostGroup) String() string {
 func (*HostGroup) ProtoMessage() {}
 
 func (x *HostGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[59]
+	mi := &file_node_wire_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5191,7 +5301,7 @@ func (x *HostGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostGroup.ProtoReflect.Descriptor instead.
 func (*HostGroup) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{59}
+	return file_node_wire_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *HostGroup) GetGroupId() string {
@@ -5448,7 +5558,7 @@ type HostGroupList struct {
 
 func (x *HostGroupList) Reset() {
 	*x = HostGroupList{}
-	mi := &file_node_wire_proto_msgTypes[60]
+	mi := &file_node_wire_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5460,7 +5570,7 @@ func (x *HostGroupList) String() string {
 func (*HostGroupList) ProtoMessage() {}
 
 func (x *HostGroupList) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[60]
+	mi := &file_node_wire_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5473,7 +5583,7 @@ func (x *HostGroupList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostGroupList.ProtoReflect.Descriptor instead.
 func (*HostGroupList) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{60}
+	return file_node_wire_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *HostGroupList) GetItems() []*HostGroup {
@@ -5495,7 +5605,7 @@ type InboundMovePeerIdentity struct {
 
 func (x *InboundMovePeerIdentity) Reset() {
 	*x = InboundMovePeerIdentity{}
-	mi := &file_node_wire_proto_msgTypes[61]
+	mi := &file_node_wire_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5507,7 +5617,7 @@ func (x *InboundMovePeerIdentity) String() string {
 func (*InboundMovePeerIdentity) ProtoMessage() {}
 
 func (x *InboundMovePeerIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[61]
+	mi := &file_node_wire_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5520,7 +5630,7 @@ func (x *InboundMovePeerIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMovePeerIdentity.ProtoReflect.Descriptor instead.
 func (*InboundMovePeerIdentity) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{61}
+	return file_node_wire_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *InboundMovePeerIdentity) GetVersion() int32 {
@@ -5561,7 +5671,7 @@ type InboundMoveRebindProof struct {
 
 func (x *InboundMoveRebindProof) Reset() {
 	*x = InboundMoveRebindProof{}
-	mi := &file_node_wire_proto_msgTypes[62]
+	mi := &file_node_wire_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5573,7 +5683,7 @@ func (x *InboundMoveRebindProof) String() string {
 func (*InboundMoveRebindProof) ProtoMessage() {}
 
 func (x *InboundMoveRebindProof) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[62]
+	mi := &file_node_wire_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5586,7 +5696,7 @@ func (x *InboundMoveRebindProof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMoveRebindProof.ProtoReflect.Descriptor instead.
 func (*InboundMoveRebindProof) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{62}
+	return file_node_wire_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *InboundMoveRebindProof) GetPreviousCoordinator() string {
@@ -5678,7 +5788,7 @@ type InboundMovePeerRequest struct {
 
 func (x *InboundMovePeerRequest) Reset() {
 	*x = InboundMovePeerRequest{}
-	mi := &file_node_wire_proto_msgTypes[63]
+	mi := &file_node_wire_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5690,7 +5800,7 @@ func (x *InboundMovePeerRequest) String() string {
 func (*InboundMovePeerRequest) ProtoMessage() {}
 
 func (x *InboundMovePeerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[63]
+	mi := &file_node_wire_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5703,7 +5813,7 @@ func (x *InboundMovePeerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMovePeerRequest.ProtoReflect.Descriptor instead.
 func (*InboundMovePeerRequest) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{63}
+	return file_node_wire_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *InboundMovePeerRequest) GetPeer() *InboundMovePeerIdentity {
@@ -5846,7 +5956,7 @@ type InboundMovePeerStatus struct {
 
 func (x *InboundMovePeerStatus) Reset() {
 	*x = InboundMovePeerStatus{}
-	mi := &file_node_wire_proto_msgTypes[64]
+	mi := &file_node_wire_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5858,7 +5968,7 @@ func (x *InboundMovePeerStatus) String() string {
 func (*InboundMovePeerStatus) ProtoMessage() {}
 
 func (x *InboundMovePeerStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[64]
+	mi := &file_node_wire_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5871,7 +5981,7 @@ func (x *InboundMovePeerStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMovePeerStatus.ProtoReflect.Descriptor instead.
 func (*InboundMovePeerStatus) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{64}
+	return file_node_wire_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *InboundMovePeerStatus) GetPeer() *InboundMovePeerIdentity {
@@ -5976,7 +6086,7 @@ type InboundMovePeerRecoveryRequest struct {
 
 func (x *InboundMovePeerRecoveryRequest) Reset() {
 	*x = InboundMovePeerRecoveryRequest{}
-	mi := &file_node_wire_proto_msgTypes[65]
+	mi := &file_node_wire_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5988,7 +6098,7 @@ func (x *InboundMovePeerRecoveryRequest) String() string {
 func (*InboundMovePeerRecoveryRequest) ProtoMessage() {}
 
 func (x *InboundMovePeerRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[65]
+	mi := &file_node_wire_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6001,7 +6111,7 @@ func (x *InboundMovePeerRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMovePeerRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*InboundMovePeerRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{65}
+	return file_node_wire_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *InboundMovePeerRecoveryRequest) GetPeer() *InboundMovePeerIdentity {
@@ -6045,7 +6155,7 @@ type InboundMovePeerRecoveryEvidence struct {
 
 func (x *InboundMovePeerRecoveryEvidence) Reset() {
 	*x = InboundMovePeerRecoveryEvidence{}
-	mi := &file_node_wire_proto_msgTypes[66]
+	mi := &file_node_wire_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6057,7 +6167,7 @@ func (x *InboundMovePeerRecoveryEvidence) String() string {
 func (*InboundMovePeerRecoveryEvidence) ProtoMessage() {}
 
 func (x *InboundMovePeerRecoveryEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[66]
+	mi := &file_node_wire_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6070,7 +6180,7 @@ func (x *InboundMovePeerRecoveryEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMovePeerRecoveryEvidence.ProtoReflect.Descriptor instead.
 func (*InboundMovePeerRecoveryEvidence) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{66}
+	return file_node_wire_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *InboundMovePeerRecoveryEvidence) GetCoordinatorGuid() string {
@@ -6167,7 +6277,7 @@ type InboundMovePeerRecoveryStatus struct {
 
 func (x *InboundMovePeerRecoveryStatus) Reset() {
 	*x = InboundMovePeerRecoveryStatus{}
-	mi := &file_node_wire_proto_msgTypes[67]
+	mi := &file_node_wire_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6179,7 +6289,7 @@ func (x *InboundMovePeerRecoveryStatus) String() string {
 func (*InboundMovePeerRecoveryStatus) ProtoMessage() {}
 
 func (x *InboundMovePeerRecoveryStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_node_wire_proto_msgTypes[67]
+	mi := &file_node_wire_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6192,7 +6302,7 @@ func (x *InboundMovePeerRecoveryStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMovePeerRecoveryStatus.ProtoReflect.Descriptor instead.
 func (*InboundMovePeerRecoveryStatus) Descriptor() ([]byte, []int) {
-	return file_node_wire_proto_rawDescGZIP(), []int{67}
+	return file_node_wire_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *InboundMovePeerRecoveryStatus) GetPeer() *InboundMovePeerIdentity {
@@ -6329,14 +6439,15 @@ const file_node_wire_proto_rawDesc = "" +
 	"\b_node_idB\x12\n" +
 	"\x10_fallback_parent\"A\n" +
 	"\vInboundList\x122\n" +
-	"\x05items\x18\x01 \x03(\v2\x1c.wirecodec.nodepb.v1.InboundR\x05items\"\x97\x01\n" +
+	"\x05items\x18\x01 \x03(\v2\x1c.wirecodec.nodepb.v1.InboundR\x05items\"\xc1\x01\n" +
 	"\x13RemoteInboundOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x16\n" +
 	"\x06remark\x18\x03 \x01(\tR\x06remark\x12\x16\n" +
 	"\x06listen\x18\x04 \x01(\tR\x06listen\x12\x1a\n" +
 	"\bprotocol\x18\x05 \x01(\tR\bprotocol\x12\x12\n" +
-	"\x04port\x18\x06 \x01(\x05R\x04port\"Y\n" +
+	"\x04port\x18\x06 \x01(\x05R\x04port\x12(\n" +
+	"\x10origin_node_guid\x18\a \x01(\tR\x0eoriginNodeGuid\"Y\n" +
 	"\x17RemoteInboundOptionList\x12>\n" +
 	"\x05items\x18\x01 \x03(\v2(.wirecodec.nodepb.v1.RemoteInboundOptionR\x05items\"M\n" +
 	"\x16NodeSnapshotAttachment\x12\x1d\n" +
@@ -6352,11 +6463,12 @@ const file_node_wire_proto_rawDesc = "" +
 	"\vattachments\x18\x03 \x03(\v2+.wirecodec.nodepb.v1.NodeSnapshotAttachmentR\vattachments\x12/\n" +
 	"\x13attachments_present\x18\x04 \x01(\bR\x12attachmentsPresent\x12N\n" +
 	"\finbound_refs\x18\x05 \x03(\v2+.wirecodec.nodepb.v1.NodeSnapshotInboundRefR\vinboundRefs\x120\n" +
-	"\x14inbound_refs_present\x18\x06 \x01(\bR\x12inboundRefsPresent\"H\n" +
+	"\x14inbound_refs_present\x18\x06 \x01(\bR\x12inboundRefsPresent\"m\n" +
 	"\x12NodeInboundTraffic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x0e\n" +
 	"\x02up\x18\x02 \x01(\x03R\x02up\x12\x12\n" +
-	"\x04down\x18\x03 \x01(\x03R\x04down\"\x82\x03\n" +
+	"\x04down\x18\x03 \x01(\x03R\x04down\x12#\n" +
+	"\rcounter_epoch\x18\x04 \x01(\x03R\fcounterEpoch\"\xa7\x03\n" +
 	"\x11NodeClientTraffic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
@@ -6376,7 +6488,8 @@ const file_node_wire_proto_rawDesc = "" +
 	"\vreset_count\x18\r \x01(\x05R\n" +
 	"resetCount\x12\x1f\n" +
 	"\vlast_online\x18\x0e \x01(\x03R\n" +
-	"lastOnline\"\xdb\x06\n" +
+	"lastOnline\x12#\n" +
+	"\rcounter_epoch\x18\x0f \x01(\x03R\fcounterEpoch\"\x84\a\n" +
 	"\x15NodeTrafficSnapshotV1\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12-\n" +
@@ -6391,7 +6504,8 @@ const file_node_wire_proto_rawDesc = "" +
 	" \x01(\v2\".wirecodec.nodepb.v1.StringListMapH\x02R\n" +
 	"onlineTree\x88\x01\x01\x12W\n" +
 	"\x13active_inbound_tree\x18\v \x01(\v2\".wirecodec.nodepb.v1.StringListMapH\x03R\x11activeInboundTree\x88\x01\x01\x12O\n" +
-	"\x0flast_online_map\x18\f \x01(\v2\".wirecodec.nodepb.v1.LastOnlineMapH\x04R\rlastOnlineMap\x88\x01\x01B\f\n" +
+	"\x0flast_online_map\x18\f \x01(\v2\".wirecodec.nodepb.v1.LastOnlineMapH\x04R\rlastOnlineMap\x88\x01\x01\x12'\n" +
+	"\x0fconfig_sequence\x18\r \x01(\x03R\x0econfigSequenceB\f\n" +
 	"\n" +
 	"_structureB\x10\n" +
 	"\x0e_online_emailsB\x0e\n" +
@@ -6433,11 +6547,12 @@ const file_node_wire_proto_rawDesc = "" +
 	"\x06remark\x18\x02 \x01(\tR\x06remark\x12.\n" +
 	"\x13delete_fence_emails\x18\x03 \x03(\tR\x11deleteFenceEmails\"G\n" +
 	"\x13GuardedRemarkResult\x120\n" +
-	"\x14delete_fence_blocked\x18\x01 \x01(\bR\x12deleteFenceBlocked\"|\n" +
+	"\x14delete_fence_blocked\x18\x01 \x01(\bR\x12deleteFenceBlocked\"\xa4\x01\n" +
 	"\x19PushClientTrafficsRequest\x12\x1f\n" +
 	"\vmaster_guid\x18\x01 \x01(\tR\n" +
 	"masterGuid\x12>\n" +
-	"\btraffics\x18\x02 \x03(\v2\".wirecodec.nodepb.v1.ClientTrafficR\btraffics\"!\n" +
+	"\btraffics\x18\x02 \x03(\v2\".wirecodec.nodepb.v1.ClientTrafficR\btraffics\x12&\n" +
+	"\x0fjudges_by_epoch\x18\x03 \x01(\bR\rjudgesByEpoch\"!\n" +
 	"\rClientReverse\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\"\x84\x02\n" +
 	"\x0fWireguardDevice\x12\x0e\n" +
@@ -6678,7 +6793,7 @@ const file_node_wire_proto_rawDesc = "" +
 	"\a_load15B\x0e\n" +
 	"\f_uptime_secsB\t\n" +
 	"\a_net_upB\v\n" +
-	"\t_net_down\"\x9d\x04\n" +
+	"\t_net_down\"\xef\x04\n" +
 	"\vNodeSummary\x12\x12\n" +
 	"\x04guid\x18\x01 \x01(\tR\x04guid\x12\x1f\n" +
 	"\vparent_guid\x18\x02 \x01(\tR\n" +
@@ -6700,11 +6815,16 @@ const file_node_wire_proto_rawDesc = "" +
 	"xray_error\x18\r \x01(\tR\txrayError\x12\x1d\n" +
 	"\aenabled\x18\x0e \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1b\n" +
 	"\tbase_path\x18\x0f \x01(\tR\bbasePath\x12E\n" +
-	"\ttelemetry\x18\x10 \x01(\v2\".wirecodec.nodepb.v1.NodeTelemetryH\x01R\ttelemetry\x88\x01\x01B\n" +
+	"\ttelemetry\x18\x10 \x01(\v2\".wirecodec.nodepb.v1.NodeTelemetryH\x01R\ttelemetry\x88\x01\x01\x124\n" +
+	"\x05below\x18\x11 \x03(\v2\x1e.wirecodec.nodepb.v1.ServerRefR\x05below\x12\x1a\n" +
+	"\binstance\x18\x12 \x01(\tR\binstanceB\n" +
 	"\n" +
 	"\b_enabledB\f\n" +
 	"\n" +
-	"_telemetry\"I\n" +
+	"_telemetry\";\n" +
+	"\tServerRef\x12\x12\n" +
+	"\x04guid\x18\x01 \x01(\tR\x04guid\x12\x1a\n" +
+	"\binstance\x18\x02 \x01(\tR\binstance\"I\n" +
 	"\x0fNodeSummaryList\x126\n" +
 	"\x05items\x18\x01 \x03(\v2 .wirecodec.nodepb.v1.NodeSummaryR\x05items\"u\n" +
 	"\x17NetworkTrafficSelection\x12\x12\n" +
@@ -6924,7 +7044,7 @@ func file_node_wire_proto_rawDescGZIP() []byte {
 	return file_node_wire_proto_rawDescData
 }
 
-var file_node_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 74)
+var file_node_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 75)
 var file_node_wire_proto_goTypes = []any{
 	(*StringList)(nil),                      // 0: wirecodec.nodepb.v1.StringList
 	(*Int64List)(nil),                       // 1: wirecodec.nodepb.v1.Int64List
@@ -6979,31 +7099,32 @@ var file_node_wire_proto_goTypes = []any{
 	(*WebCertFiles)(nil),                    // 50: wirecodec.nodepb.v1.WebCertFiles
 	(*NodeTelemetry)(nil),                   // 51: wirecodec.nodepb.v1.NodeTelemetry
 	(*NodeSummary)(nil),                     // 52: wirecodec.nodepb.v1.NodeSummary
-	(*NodeSummaryList)(nil),                 // 53: wirecodec.nodepb.v1.NodeSummaryList
-	(*NetworkTrafficSelection)(nil),         // 54: wirecodec.nodepb.v1.NetworkTrafficSelection
-	(*NodeOnlineHost)(nil),                  // 55: wirecodec.nodepb.v1.NodeOnlineHost
-	(*NodeOnlineReport)(nil),                // 56: wirecodec.nodepb.v1.NodeOnlineReport
-	(*ServerStatus)(nil),                    // 57: wirecodec.nodepb.v1.ServerStatus
-	(*ServerStatusResponse)(nil),            // 58: wirecodec.nodepb.v1.ServerStatusResponse
-	(*HostGroup)(nil),                       // 59: wirecodec.nodepb.v1.HostGroup
-	(*HostGroupList)(nil),                   // 60: wirecodec.nodepb.v1.HostGroupList
-	(*InboundMovePeerIdentity)(nil),         // 61: wirecodec.nodepb.v1.InboundMovePeerIdentity
-	(*InboundMoveRebindProof)(nil),          // 62: wirecodec.nodepb.v1.InboundMoveRebindProof
-	(*InboundMovePeerRequest)(nil),          // 63: wirecodec.nodepb.v1.InboundMovePeerRequest
-	(*InboundMovePeerStatus)(nil),           // 64: wirecodec.nodepb.v1.InboundMovePeerStatus
-	(*InboundMovePeerRecoveryRequest)(nil),  // 65: wirecodec.nodepb.v1.InboundMovePeerRecoveryRequest
-	(*InboundMovePeerRecoveryEvidence)(nil), // 66: wirecodec.nodepb.v1.InboundMovePeerRecoveryEvidence
-	(*InboundMovePeerRecoveryStatus)(nil),   // 67: wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus
-	nil,                                     // 68: wirecodec.nodepb.v1.StringListMap.EntriesEntry
-	nil,                                     // 69: wirecodec.nodepb.v1.LastOnlineMap.EntriesEntry
-	nil,                                     // 70: wirecodec.nodepb.v1.AllowedIPsByInboundMap.EntriesEntry
-	nil,                                     // 71: wirecodec.nodepb.v1.EmailClientIpsMap.ByEmailEntry
-	nil,                                     // 72: wirecodec.nodepb.v1.ClientIpsByGuidMap.ByGuidEntry
-	nil,                                     // 73: wirecodec.nodepb.v1.NodeOnlineReport.HostsEntry
+	(*ServerRef)(nil),                       // 53: wirecodec.nodepb.v1.ServerRef
+	(*NodeSummaryList)(nil),                 // 54: wirecodec.nodepb.v1.NodeSummaryList
+	(*NetworkTrafficSelection)(nil),         // 55: wirecodec.nodepb.v1.NetworkTrafficSelection
+	(*NodeOnlineHost)(nil),                  // 56: wirecodec.nodepb.v1.NodeOnlineHost
+	(*NodeOnlineReport)(nil),                // 57: wirecodec.nodepb.v1.NodeOnlineReport
+	(*ServerStatus)(nil),                    // 58: wirecodec.nodepb.v1.ServerStatus
+	(*ServerStatusResponse)(nil),            // 59: wirecodec.nodepb.v1.ServerStatusResponse
+	(*HostGroup)(nil),                       // 60: wirecodec.nodepb.v1.HostGroup
+	(*HostGroupList)(nil),                   // 61: wirecodec.nodepb.v1.HostGroupList
+	(*InboundMovePeerIdentity)(nil),         // 62: wirecodec.nodepb.v1.InboundMovePeerIdentity
+	(*InboundMoveRebindProof)(nil),          // 63: wirecodec.nodepb.v1.InboundMoveRebindProof
+	(*InboundMovePeerRequest)(nil),          // 64: wirecodec.nodepb.v1.InboundMovePeerRequest
+	(*InboundMovePeerStatus)(nil),           // 65: wirecodec.nodepb.v1.InboundMovePeerStatus
+	(*InboundMovePeerRecoveryRequest)(nil),  // 66: wirecodec.nodepb.v1.InboundMovePeerRecoveryRequest
+	(*InboundMovePeerRecoveryEvidence)(nil), // 67: wirecodec.nodepb.v1.InboundMovePeerRecoveryEvidence
+	(*InboundMovePeerRecoveryStatus)(nil),   // 68: wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus
+	nil,                                     // 69: wirecodec.nodepb.v1.StringListMap.EntriesEntry
+	nil,                                     // 70: wirecodec.nodepb.v1.LastOnlineMap.EntriesEntry
+	nil,                                     // 71: wirecodec.nodepb.v1.AllowedIPsByInboundMap.EntriesEntry
+	nil,                                     // 72: wirecodec.nodepb.v1.EmailClientIpsMap.ByEmailEntry
+	nil,                                     // 73: wirecodec.nodepb.v1.ClientIpsByGuidMap.ByGuidEntry
+	nil,                                     // 74: wirecodec.nodepb.v1.NodeOnlineReport.HostsEntry
 }
 var file_node_wire_proto_depIdxs = []int32{
-	68, // 0: wirecodec.nodepb.v1.StringListMap.entries:type_name -> wirecodec.nodepb.v1.StringListMap.EntriesEntry
-	69, // 1: wirecodec.nodepb.v1.LastOnlineMap.entries:type_name -> wirecodec.nodepb.v1.LastOnlineMap.EntriesEntry
+	69, // 0: wirecodec.nodepb.v1.StringListMap.entries:type_name -> wirecodec.nodepb.v1.StringListMap.EntriesEntry
+	70, // 1: wirecodec.nodepb.v1.LastOnlineMap.entries:type_name -> wirecodec.nodepb.v1.LastOnlineMap.EntriesEntry
 	17, // 2: wirecodec.nodepb.v1.Envelope.traffic_snapshot:type_name -> wirecodec.nodepb.v1.NodeTrafficSnapshotV1
 	9,  // 3: wirecodec.nodepb.v1.Envelope.inbounds:type_name -> wirecodec.nodepb.v1.InboundList
 	11, // 4: wirecodec.nodepb.v1.Envelope.inbound_catalog:type_name -> wirecodec.nodepb.v1.RemoteInboundOptionList
@@ -7019,14 +7140,14 @@ var file_node_wire_proto_depIdxs = []int32{
 	44, // 14: wirecodec.nodepb.v1.Envelope.client_ips_by_guid:type_name -> wirecodec.nodepb.v1.ClientIpsByGuidMap
 	40, // 15: wirecodec.nodepb.v1.Envelope.inbound_client_ips:type_name -> wirecodec.nodepb.v1.InboundClientIpsList
 	50, // 16: wirecodec.nodepb.v1.Envelope.web_cert_files:type_name -> wirecodec.nodepb.v1.WebCertFiles
-	53, // 17: wirecodec.nodepb.v1.Envelope.descendants:type_name -> wirecodec.nodepb.v1.NodeSummaryList
-	60, // 18: wirecodec.nodepb.v1.Envelope.host_groups:type_name -> wirecodec.nodepb.v1.HostGroupList
-	58, // 19: wirecodec.nodepb.v1.Envelope.server_status:type_name -> wirecodec.nodepb.v1.ServerStatusResponse
+	54, // 17: wirecodec.nodepb.v1.Envelope.descendants:type_name -> wirecodec.nodepb.v1.NodeSummaryList
+	61, // 18: wirecodec.nodepb.v1.Envelope.host_groups:type_name -> wirecodec.nodepb.v1.HostGroupList
+	59, // 19: wirecodec.nodepb.v1.Envelope.server_status:type_name -> wirecodec.nodepb.v1.ServerStatusResponse
 	49, // 20: wirecodec.nodepb.v1.Envelope.panel_restart:type_name -> wirecodec.nodepb.v1.PanelRestart
 	48, // 21: wirecodec.nodepb.v1.Envelope.update_panel:type_name -> wirecodec.nodepb.v1.UpdatePanelResult
-	61, // 22: wirecodec.nodepb.v1.Envelope.move_peer_identity:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
-	64, // 23: wirecodec.nodepb.v1.Envelope.move_peer_status:type_name -> wirecodec.nodepb.v1.InboundMovePeerStatus
-	67, // 24: wirecodec.nodepb.v1.Envelope.move_peer_recovery:type_name -> wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus
+	62, // 22: wirecodec.nodepb.v1.Envelope.move_peer_identity:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
+	65, // 23: wirecodec.nodepb.v1.Envelope.move_peer_status:type_name -> wirecodec.nodepb.v1.InboundMovePeerStatus
+	68, // 24: wirecodec.nodepb.v1.Envelope.move_peer_recovery:type_name -> wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus
 	5,  // 25: wirecodec.nodepb.v1.Envelope.config_too_large:type_name -> wirecodec.nodepb.v1.ConfigTooLargeRejection
 	7,  // 26: wirecodec.nodepb.v1.Inbound.client_stats:type_name -> wirecodec.nodepb.v1.ClientTraffic
 	6,  // 27: wirecodec.nodepb.v1.Inbound.fallback_parent:type_name -> wirecodec.nodepb.v1.FallbackParentInfo
@@ -7044,7 +7165,7 @@ var file_node_wire_proto_depIdxs = []int32{
 	3,  // 39: wirecodec.nodepb.v1.NodeTrafficSnapshotV1.last_online_map:type_name -> wirecodec.nodepb.v1.LastOnlineMap
 	7,  // 40: wirecodec.nodepb.v1.PushClientTrafficsRequest.traffics:type_name -> wirecodec.nodepb.v1.ClientTraffic
 	24, // 41: wirecodec.nodepb.v1.WireguardDeviceList.items:type_name -> wirecodec.nodepb.v1.WireguardDevice
-	70, // 42: wirecodec.nodepb.v1.AllowedIPsByInboundMap.entries:type_name -> wirecodec.nodepb.v1.AllowedIPsByInboundMap.EntriesEntry
+	71, // 42: wirecodec.nodepb.v1.AllowedIPsByInboundMap.entries:type_name -> wirecodec.nodepb.v1.AllowedIPsByInboundMap.EntriesEntry
 	23, // 43: wirecodec.nodepb.v1.Client.reverse:type_name -> wirecodec.nodepb.v1.ClientReverse
 	25, // 44: wirecodec.nodepb.v1.Client.wireguard_devices:type_name -> wirecodec.nodepb.v1.WireguardDeviceList
 	0,  // 45: wirecodec.nodepb.v1.Client.allowed_ips:type_name -> wirecodec.nodepb.v1.StringList
@@ -7056,31 +7177,32 @@ var file_node_wire_proto_depIdxs = []int32{
 	32, // 51: wirecodec.nodepb.v1.ClientNodeApplyResponse.node_results:type_name -> wirecodec.nodepb.v1.ClientNodeApplyOutcome
 	39, // 52: wirecodec.nodepb.v1.InboundClientIpsList.items:type_name -> wirecodec.nodepb.v1.InboundClientIps
 	41, // 53: wirecodec.nodepb.v1.ClientIpEntryList.entries:type_name -> wirecodec.nodepb.v1.ClientIpEntry
-	71, // 54: wirecodec.nodepb.v1.EmailClientIpsMap.by_email:type_name -> wirecodec.nodepb.v1.EmailClientIpsMap.ByEmailEntry
-	72, // 55: wirecodec.nodepb.v1.ClientIpsByGuidMap.by_guid:type_name -> wirecodec.nodepb.v1.ClientIpsByGuidMap.ByGuidEntry
+	72, // 54: wirecodec.nodepb.v1.EmailClientIpsMap.by_email:type_name -> wirecodec.nodepb.v1.EmailClientIpsMap.ByEmailEntry
+	73, // 55: wirecodec.nodepb.v1.ClientIpsByGuidMap.by_guid:type_name -> wirecodec.nodepb.v1.ClientIpsByGuidMap.ByGuidEntry
 	51, // 56: wirecodec.nodepb.v1.NodeSummary.telemetry:type_name -> wirecodec.nodepb.v1.NodeTelemetry
-	52, // 57: wirecodec.nodepb.v1.NodeSummaryList.items:type_name -> wirecodec.nodepb.v1.NodeSummary
-	73, // 58: wirecodec.nodepb.v1.NodeOnlineReport.hosts:type_name -> wirecodec.nodepb.v1.NodeOnlineReport.HostsEntry
-	54, // 59: wirecodec.nodepb.v1.ServerStatus.network_interface:type_name -> wirecodec.nodepb.v1.NetworkTrafficSelection
-	57, // 60: wirecodec.nodepb.v1.ServerStatusResponse.status:type_name -> wirecodec.nodepb.v1.ServerStatus
-	56, // 61: wirecodec.nodepb.v1.ServerStatusResponse.node_online:type_name -> wirecodec.nodepb.v1.NodeOnlineReport
-	59, // 62: wirecodec.nodepb.v1.HostGroupList.items:type_name -> wirecodec.nodepb.v1.HostGroup
-	61, // 63: wirecodec.nodepb.v1.InboundMovePeerRequest.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
-	62, // 64: wirecodec.nodepb.v1.InboundMovePeerRequest.rebind:type_name -> wirecodec.nodepb.v1.InboundMoveRebindProof
-	61, // 65: wirecodec.nodepb.v1.InboundMovePeerStatus.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
-	61, // 66: wirecodec.nodepb.v1.InboundMovePeerRecoveryRequest.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
-	61, // 67: wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
-	66, // 68: wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus.evidence:type_name -> wirecodec.nodepb.v1.InboundMovePeerRecoveryEvidence
-	0,  // 69: wirecodec.nodepb.v1.StringListMap.EntriesEntry.value:type_name -> wirecodec.nodepb.v1.StringList
-	0,  // 70: wirecodec.nodepb.v1.AllowedIPsByInboundMap.EntriesEntry.value:type_name -> wirecodec.nodepb.v1.StringList
-	42, // 71: wirecodec.nodepb.v1.EmailClientIpsMap.ByEmailEntry.value:type_name -> wirecodec.nodepb.v1.ClientIpEntryList
-	43, // 72: wirecodec.nodepb.v1.ClientIpsByGuidMap.ByGuidEntry.value:type_name -> wirecodec.nodepb.v1.EmailClientIpsMap
-	55, // 73: wirecodec.nodepb.v1.NodeOnlineReport.HostsEntry.value:type_name -> wirecodec.nodepb.v1.NodeOnlineHost
-	74, // [74:74] is the sub-list for method output_type
-	74, // [74:74] is the sub-list for method input_type
-	74, // [74:74] is the sub-list for extension type_name
-	74, // [74:74] is the sub-list for extension extendee
-	0,  // [0:74] is the sub-list for field type_name
+	53, // 57: wirecodec.nodepb.v1.NodeSummary.below:type_name -> wirecodec.nodepb.v1.ServerRef
+	52, // 58: wirecodec.nodepb.v1.NodeSummaryList.items:type_name -> wirecodec.nodepb.v1.NodeSummary
+	74, // 59: wirecodec.nodepb.v1.NodeOnlineReport.hosts:type_name -> wirecodec.nodepb.v1.NodeOnlineReport.HostsEntry
+	55, // 60: wirecodec.nodepb.v1.ServerStatus.network_interface:type_name -> wirecodec.nodepb.v1.NetworkTrafficSelection
+	58, // 61: wirecodec.nodepb.v1.ServerStatusResponse.status:type_name -> wirecodec.nodepb.v1.ServerStatus
+	57, // 62: wirecodec.nodepb.v1.ServerStatusResponse.node_online:type_name -> wirecodec.nodepb.v1.NodeOnlineReport
+	60, // 63: wirecodec.nodepb.v1.HostGroupList.items:type_name -> wirecodec.nodepb.v1.HostGroup
+	62, // 64: wirecodec.nodepb.v1.InboundMovePeerRequest.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
+	63, // 65: wirecodec.nodepb.v1.InboundMovePeerRequest.rebind:type_name -> wirecodec.nodepb.v1.InboundMoveRebindProof
+	62, // 66: wirecodec.nodepb.v1.InboundMovePeerStatus.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
+	62, // 67: wirecodec.nodepb.v1.InboundMovePeerRecoveryRequest.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
+	62, // 68: wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus.peer:type_name -> wirecodec.nodepb.v1.InboundMovePeerIdentity
+	67, // 69: wirecodec.nodepb.v1.InboundMovePeerRecoveryStatus.evidence:type_name -> wirecodec.nodepb.v1.InboundMovePeerRecoveryEvidence
+	0,  // 70: wirecodec.nodepb.v1.StringListMap.EntriesEntry.value:type_name -> wirecodec.nodepb.v1.StringList
+	0,  // 71: wirecodec.nodepb.v1.AllowedIPsByInboundMap.EntriesEntry.value:type_name -> wirecodec.nodepb.v1.StringList
+	42, // 72: wirecodec.nodepb.v1.EmailClientIpsMap.ByEmailEntry.value:type_name -> wirecodec.nodepb.v1.ClientIpEntryList
+	43, // 73: wirecodec.nodepb.v1.ClientIpsByGuidMap.ByGuidEntry.value:type_name -> wirecodec.nodepb.v1.EmailClientIpsMap
+	56, // 74: wirecodec.nodepb.v1.NodeOnlineReport.HostsEntry.value:type_name -> wirecodec.nodepb.v1.NodeOnlineHost
+	75, // [75:75] is the sub-list for method output_type
+	75, // [75:75] is the sub-list for method input_type
+	75, // [75:75] is the sub-list for extension type_name
+	75, // [75:75] is the sub-list for extension extendee
+	0,  // [0:75] is the sub-list for field type_name
 }
 
 func init() { file_node_wire_proto_init() }
@@ -7126,16 +7248,16 @@ func file_node_wire_proto_init() {
 	file_node_wire_proto_msgTypes[47].OneofWrappers = []any{}
 	file_node_wire_proto_msgTypes[51].OneofWrappers = []any{}
 	file_node_wire_proto_msgTypes[52].OneofWrappers = []any{}
-	file_node_wire_proto_msgTypes[57].OneofWrappers = []any{}
 	file_node_wire_proto_msgTypes[58].OneofWrappers = []any{}
-	file_node_wire_proto_msgTypes[63].OneofWrappers = []any{}
+	file_node_wire_proto_msgTypes[59].OneofWrappers = []any{}
+	file_node_wire_proto_msgTypes[64].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_wire_proto_rawDesc), len(file_node_wire_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   74,
+			NumMessages:   75,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

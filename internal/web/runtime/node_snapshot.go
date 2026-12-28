@@ -56,6 +56,8 @@ type NodeInboundTraffic struct {
 	ID   int   `json:"id" example:"1"`
 	Up   int64 `json:"up"`
 	Down int64 `json:"down"`
+	// CounterEpoch changes when the counters start again from zero.
+	CounterEpoch int64 `json:"counterEpoch,omitempty" example:"1"`
 }
 
 type NodeClientTraffic struct {
@@ -72,11 +74,13 @@ type NodeClientTraffic struct {
 	ResetWeekday int    `json:"resetWeekday"`
 	ResetMax     int    `json:"resetMax"`
 	ResetCount   int    `json:"resetCount"`
-	LastOnline   int64  `json:"lastOnline" example:"1735680000000"`
+	// CounterEpoch changes when the counters start again from zero.
+	CounterEpoch int64 `json:"counterEpoch,omitempty" example:"1"`
+	LastOnline   int64 `json:"lastOnline" example:"1735680000000"`
 }
 
 func (c NodeClientTraffic) traffic() xray.ClientTraffic {
-	return xray.ClientTraffic{Id: c.ID, InboundId: c.InboundID, Email: c.Email, Enable: c.Enable, Up: c.Up, Down: c.Down, Total: c.Total, ExpiryTime: c.ExpiryTime, Reset: c.Reset, ResetDay: c.ResetDay, ResetWeekday: c.ResetWeekday, ResetMax: c.ResetMax, ResetCount: c.ResetCount, LastOnline: c.LastOnline}
+	return xray.ClientTraffic{Id: c.ID, InboundId: c.InboundID, Email: c.Email, Enable: c.Enable, Up: c.Up, Down: c.Down, Total: c.Total, ExpiryTime: c.ExpiryTime, Reset: c.Reset, ResetDay: c.ResetDay, ResetWeekday: c.ResetWeekday, ResetMax: c.ResetMax, ResetCount: c.ResetCount, CounterEpoch: c.CounterEpoch, LastOnline: c.LastOnline}
 }
 
 // NodeTrafficSnapshotV1 carries complete counters every tick; only unchanged structure is omitted.
@@ -91,6 +95,7 @@ type NodeTrafficSnapshotV1 struct {
 	OnlineTree        map[string][]string    `json:"onlineTree"`
 	ActiveInboundTree map[string][]string    `json:"activeInboundTree"`
 	LastOnlineMap     map[string]int64       `json:"lastOnlineMap"`
+	ConfigSequence    int64                  `json:"configSequence,omitempty" example:"42"`
 }
 
 const (
@@ -232,6 +237,23 @@ func SnapshotFetchFailure(err error) string {
 	}
 }
 
+// learnCaps asks a node nothing was asked yet what it can do: the endpoints from before the snapshot tell no
+// counter epochs. It shares no request with a config sync, which may hang.
+func (r *Remote) learnCaps(ctx context.Context) error {
+	known := func() bool {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		return r.nodeCaps != nil
+	}
+	if known() {
+		return nil
+	}
+	if _, err := r.do(ctx, http.MethodGet, "panel/api/server/status", nil); err != nil && !known() && !nodeEndpointUnsupported(err) {
+		return err
+	}
+	return nil
+}
+
 func (r *Remote) FetchTrafficSnapshot(ctx context.Context) (*TrafficSnapshot, error) {
 	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > maxSnapshotFetchTimeout {
 		var cancel context.CancelFunc
@@ -257,6 +279,9 @@ func (r *Remote) FetchTrafficSnapshot(ctx context.Context) (*TrafficSnapshot, er
 	}
 	defer func() { <-r.snapshotGate }()
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.learnCaps(ctx); err != nil {
 		return nil, err
 	}
 	r.mu.RLock()
@@ -574,6 +599,7 @@ func (r *Remote) fetchCompactSnapshot(ctx context.Context, epochs snapshotEpochs
 	if paged {
 		snap.ObservedAt = manifestReceivedAt
 	}
+	r.scopeServerKeys(snap)
 	snap.StructuralRevision = fmt.Sprintf("%p/%d/%s", r, r.snapshotGeneration, wire.Revision)
 	identities := r.snapshotClients
 	if wire.Structure != nil {
@@ -776,7 +802,7 @@ func (w *NodeTrafficSnapshotV1) expand(ctx context.Context, structure *NodeSnaps
 	if structure.Inbounds == nil || structure.Attachments == nil {
 		return nil, fmt.Errorf("incomplete traffic snapshot structure")
 	}
-	snap := &TrafficSnapshot{Inbounds: make([]*model.Inbound, 0, len(structure.Inbounds)), OnlineEmails: w.OnlineEmails, OnlineTree: w.OnlineTree, ActiveInboundTree: w.ActiveInboundTree, LastOnlineMap: w.LastOnlineMap}
+	snap := &TrafficSnapshot{Inbounds: make([]*model.Inbound, 0, len(structure.Inbounds)), OnlineEmails: w.OnlineEmails, OnlineTree: w.OnlineTree, ActiveInboundTree: w.ActiveInboundTree, LastOnlineMap: w.LastOnlineMap, ConfigSequence: w.ConfigSequence}
 	byID := make(map[int]*model.Inbound, len(structure.Inbounds))
 	seen := make(map[int]map[string]bool, len(structure.Inbounds))
 	for _, ib := range structure.Inbounds {
@@ -806,6 +832,7 @@ func (w *NodeTrafficSnapshotV1) expand(ctx context.Context, structure *NodeSnaps
 		totals[counter.ID] = true
 		ib.Up = counter.Up
 		ib.Down = counter.Down
+		ib.CounterEpoch = counter.CounterEpoch
 	}
 	if len(totals) != len(byID) {
 		return nil, fmt.Errorf("missing snapshot inbound counters")

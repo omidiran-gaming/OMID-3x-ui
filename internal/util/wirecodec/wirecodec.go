@@ -41,6 +41,9 @@ const (
 	MasterPushHeader = "X-3x-Master-Push"
 	// MasterGuidHeader identifies the pushing master panel's stable panelGuid.
 	MasterGuidHeader = "X-3x-Master-Guid"
+	// ScheduledResetHeader marks a traffic reset as the one of the reset cycle, which every server below the
+	// node makes by itself too.
+	ScheduledResetHeader = "X-3x-Scheduled-Reset"
 	// EncodingZstd is the Content-Encoding value for a zstd-compressed body.
 	EncodingZstd = "zstd"
 	// MediaTypeProtobuf is the Content-Type / Accept value for negotiated Protobuf bodies.
@@ -68,6 +71,9 @@ const (
 	CapScopedInboundRemark           = "scoped-inbound-remark-v1"
 	// CapMasterRouting: the node takes a master's routing rules at xray/masterRouting.
 	CapMasterRouting = "master-routing-v1"
+	// InstanceHeader names the panel process that answered. A cloned server repeats its original's
+	// GUID, so only this tells a second address of one panel from a clone.
+	InstanceHeader = "X-Panel-Instance"
 	// NodeCaps is the full CapsHeader value this build advertises.
 	NodeCaps = CapZstd + "," + CapAmneziaWGKernel + "," + CapPreserveClientTraffic + "," + CapWireguardDevices + "," + CapTrafficSnapshot + "," + CapTrafficSnapshotStructureParts + "," + CapClientDeleteOutcome + "," + CapBoundClientDelete + "," + CapConditionalReplicaRetire + "," + CapScopedInboundRemark + "," + CapDepletionCutoff + "," + CapMasterRouting + "," + CapProtobuf
 

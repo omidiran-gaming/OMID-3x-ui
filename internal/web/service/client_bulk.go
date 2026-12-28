@@ -271,7 +271,7 @@ func (s *ClientService) bulkAttachBatchedNonTunnel(
 		}
 		inboundsByID, idxByID, loadErr := loadInboundsForClientWrite(tx, targetIDs)
 		if loadErr != nil {
-			return loadErr
+			return perInboundWhenReserved(loadErr)
 		}
 		for _, ib := range inboundsByID {
 			if ib != nil && (ib.NodeID != nil || ib.Protocol == model.WireGuard || ib.Protocol == model.AmneziaWG) {
@@ -1716,7 +1716,7 @@ func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []Client
 
 			inboundsByID, idxByID, loadErr := loadInboundsForClientWrite(tx, allInboundIDs)
 			if loadErr != nil {
-				return loadErr
+				return perInboundWhenReserved(loadErr)
 			}
 			for _, ib := range inboundsByID {
 				if ib != nil && ib.NodeID != nil {
@@ -1986,7 +1986,7 @@ func (s *ClientService) bulkCreate(inboundSvc *InboundService, payloads []Client
 					if ib.Protocol == model.AmneziaWG {
 						if !hasNilPortCtx {
 							var pErr error
-							nilPortCtx, pErr = inboundSvc.loadPortConflictContext(tx, nil)
+							nilPortCtx, pErr = inboundSvc.loadPortConflictContext(tx, nil, 0)
 							if pErr != nil {
 								failClient(pErr)
 								clientOK = false
@@ -2712,7 +2712,7 @@ func (s *ClientService) bulkSetEnableBatchedLocal(
 			var lErr error
 			inboundsByID, idxMap, lErr = loadInboundsForClientWrite(tx, enableIds)
 			if lErr != nil {
-				return lErr
+				return perInboundWhenReserved(lErr)
 			}
 			for _, ib := range inboundsByID {
 				if ib != nil && ib.NodeID != nil {

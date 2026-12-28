@@ -332,6 +332,8 @@
         "enroll": "Authorize moves on {name}",
         "new": "New move",
         "unavailable": "The move could not proceed. Check connectivity and move authorization on the participating nodes.",
+        "needsHttps": "Moves need a verified HTTPS connection to every participating node. Set the node to https and check its certificate by verification, pinning or mTLS.",
+        "nodeOutdated": "A participating node is too old to move inbounds. Update its panel first.",
         "invalid": "Invalid move request or unsupported inbound.",
         "conflict": "The inbound or its dependencies conflict with the destination.",
         "changed": "The inbound changed or already has a move in progress."
@@ -1460,7 +1462,7 @@
       "inboundTagsHint": "Selection is matched by the inbound tag. An empty selection imports none.",
       "inboundTagsPlaceholder": "Load and select inbounds",
       "loadInbounds": "Load inbounds from node",
-      "inboundsLoaded": "Loaded {{count}} inbounds",
+      "inboundsLoaded": "Loaded {count} inbounds",
       "inboundsLoadFailed": "Failed to load inbounds",
       "totalNodes": "Total Nodes",
       "onlineNodes": "Online",
@@ -1545,13 +1547,13 @@
       "mtlsFormHint": "This node authenticates the panel with a client certificate. Copy this panel's CA from the Node mTLS section onto the node, set its Trusted parent CA, then restart it. Updating this node's panel from here still needs an API token with the node-admin scope.",
       "mtls": {
         "title": "Node mTLS",
-        "intro": "Mutual TLS adds a client-certificate factor on top of the API token for node-to-node calls. It is opt-in: leave it empty to keep token-only auth.",
+        "intro": "With mutual TLS, a managing panel signs in to its nodes with a client certificate instead of an API token. It is opt-in, and API tokens keep working next to it.",
         "copyCa": "Copy this panel's CA",
         "copyCaHint": "Hand this CA to the nodes this panel manages, then set their TLS verification to Mutual TLS.",
         "caCopied": "CA certificate copied to clipboard",
         "caFailed": "Failed to obtain the CA certificate",
         "trustLabel": "Trusted parent CA",
-        "trustHint": "When this panel is itself a node, paste the managing panel's CA here to require its client certificate. Restart the panel to apply.",
+        "trustHint": "When this panel is itself a node, paste the managing panel's CA here to accept its client certificate. Clear the field to stop accepting it. Restart the panel to apply.",
         "trustPlaceholder": "-----BEGIN CERTIFICATE-----",
         "save": "Save trust CA",
         "saved": "Trust CA saved — restart the panel to apply"

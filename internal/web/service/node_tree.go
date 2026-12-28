@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 )
 
@@ -18,15 +20,22 @@ import (
 // endpoint, which covers the Node1 -> Node2 -> Node3 case.
 func (s *NodeService) LocalDescendants() ([]model.NodeSummary, error) {
 	selfGuid, _ := (&SettingService{}).GetPanelGuid()
+	self := model.ServerRef{Guid: selfGuid, Instance: global.PanelInstance}
 	db := database.GetDB()
 	var nodes []*model.Node
 	if err := db.Model(model.Node{}).Order("id asc").Find(&nodes).Error; err != nil {
 		return nil, err
 	}
+	nodeDescendantsMu.RLock()
+	defer nodeDescendantsMu.RUnlock()
 	out := make([]model.NodeSummary, 0, len(nodes))
 	for _, n := range nodes {
 		if n.Guid == "" {
 			continue
+		}
+		var below []model.ServerRef
+		if n.Enable {
+			below = serversBelow(nodeDescendantsCache[n.Id], self)
 		}
 		out = append(out, model.NodeSummary{
 			Guid:          n.Guid,
@@ -45,6 +54,8 @@ func (s *NodeService) LocalDescendants() ([]model.NodeSummary, error) {
 			BasePath:      n.BasePath,
 			Enabled:       &n.Enable,
 			Telemetry:     liveNodeTelemetry(n, time.Now()),
+			Instance:      nodeInstances.current(n.Id, time.Now()),
+			Below:         below,
 		})
 	}
 	return out, nil
@@ -54,6 +65,27 @@ var (
 	nodeDescendantsMu    sync.RWMutex
 	nodeDescendantsCache = map[int][]model.NodeSummary{}
 )
+
+// warnedNodeLinks holds what was last logged about each node, so a standing conflict is logged once.
+var warnedNodeLinks sync.Map
+
+// warnOnLinkConflict logs what a save would refuse now: such nodes were saved before, or the node was given
+// the server afterwards. They keep running, as only the operator knows which entry to remove.
+func warnOnLinkConflict(n *model.Node, below []model.NodeSummary) {
+	if len(below) == 0 {
+		warnedNodeLinks.Delete(n.Id)
+		return
+	}
+	conflict, err := nodeLinkConflict(n, model.ServerRef{Guid: n.Guid, Instance: nodeInstances.current(n.Id, time.Now())}, below)
+	if err != nil {
+		return
+	}
+	if conflict == nil {
+		warnedNodeLinks.Delete(n.Id)
+		return
+	}
+	warnNodeOnce(&warnedNodeLinks, n, conflict)
+}
 
 // RefreshDescendants pulls a direct node's published sub-node summaries and
 // caches them keyed by node id. Best-effort: a fetch error keeps the last good
@@ -81,6 +113,7 @@ func (s *NodeService) RefreshDescendants(ctx context.Context, n *model.Node) {
 			sample.SampledAt = now - min(max(0, *sample.SampleAgeMillis), nodeTelemetryFreshness.Milliseconds())
 		}
 	}
+	warnOnLinkConflict(n, summaries)
 	nodeDescendantsMu.Lock()
 	defer nodeDescendantsMu.Unlock()
 	if ctx.Err() != nil || generation != database.ConnectionGeneration() {
@@ -107,6 +140,11 @@ func unavailableDescendant(summary model.NodeSummary) model.NodeSummary {
 	summary.Telemetry = nil
 	summary.XrayState = ""
 	summary.XrayError = ""
+	summary.Instance = ""
+	summary.Below = slices.Clone(summary.Below)
+	for i := range summary.Below {
+		summary.Below[i].Instance = ""
+	}
 	return summary
 }
 

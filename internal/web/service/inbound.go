@@ -248,7 +248,9 @@ func (s *InboundService) GetInbounds(userId int) ([]*model.Inbound, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.annotateLocalOriginGuid(inbounds)
+	if err := nameInboundServers(database.GetDB(), s.panelGuid(), inbounds...); err != nil {
+		return nil, err
+	}
 	return inbounds, nil
 }
 
@@ -293,26 +295,6 @@ func (s *InboundService) getInboundsFromDB(db *gorm.DB, userId int) ([]*model.In
 	return inbounds, nil
 }
 
-// annotateLocalOriginGuid fills OriginNodeGuid for this panel's OWN inbounds
-// (NodeID == nil) with the panel's stable GUID; inbounds synced from a node
-// already carry the originating node's GUID. Read-time only (not persisted) so
-// the per-inbound online view can scope by GUID uniformly across a chain of
-// nodes (#4983).
-func (s *InboundService) annotateLocalOriginGuid(inbounds []*model.Inbound) {
-	if len(inbounds) == 0 {
-		return
-	}
-	guid := s.panelGuid()
-	if guid == "" {
-		return
-	}
-	for _, ib := range inbounds {
-		if ib.OriginNodeGuid == "" && ib.NodeID == nil {
-			ib.OriginNodeGuid = guid
-		}
-	}
-}
-
 // GetInboundsSlim returns the same list of inbounds as GetInbounds but
 // strips every per-client field other than email / enable / comment from
 // settings.clients and skips UUID/SubId enrichment on ClientStats. The
@@ -333,7 +315,9 @@ func (s *InboundService) GetInboundsSlim(userId int) ([]*model.Inbound, error) {
 		return nil, err
 	}
 	s.annotateFallbackParents(db, inbounds)
-	s.annotateLocalOriginGuid(inbounds)
+	if err := nameInboundServers(db, s.panelGuid(), inbounds...); err != nil {
+		return nil, err
+	}
 	// Top up stats rows owned by sibling inbounds (multi-attached clients)
 	// so the list's depleted/expiring badges see every client; the UUID/SubId
 	// enrichment stays skipped.
@@ -460,13 +444,26 @@ type InboundOption struct {
 
 // GetInboundCatalog selects the fields needed for remote inbound lookup and reconciliation.
 func (s *InboundService) GetInboundCatalog(userID int) ([]runtime.RemoteInboundOption, error) {
-	catalog := make([]runtime.RemoteInboundOption, 0)
+	var inbounds []*model.Inbound
 	err := database.GetDB().Model(&model.Inbound{}).
-		Select("id", "tag", "remark", "listen", "protocol", "port").
+		Select("id", "node_id", "tag", "remark", "listen", "protocol", "port", "origin_node_guid").
 		Where("user_id = ?", userID).
 		Order("id ASC").
-		Find(&catalog).Error
-	return catalog, err
+		Find(&inbounds).Error
+	if err != nil {
+		return nil, err
+	}
+	if err := nameInboundServers(database.GetDB(), s.panelGuid(), inbounds...); err != nil {
+		return nil, err
+	}
+	catalog := make([]runtime.RemoteInboundOption, 0, len(inbounds))
+	for _, ib := range inbounds {
+		catalog = append(catalog, runtime.RemoteInboundOption{
+			Id: ib.Id, Tag: ib.Tag, Remark: ib.Remark, Listen: ib.Listen, Protocol: ib.Protocol, Port: ib.Port,
+			OriginNodeGuid: ib.OriginNodeGuid,
+		})
+	}
+	return catalog, nil
 }
 
 type inboundOptionRow struct {
@@ -1710,6 +1707,8 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 func (s *InboundService) AddInboundContext(ctx context.Context, inbound *model.Inbound) (*model.Inbound, bool, error) {
 	defer InvalidateSubData()
 	inbound.Id = 0
+	// An export names the server the inbound ran on. The new one has none until its node takes it.
+	inbound.OriginNodeGuid = ""
 	canonicalizeSettingsUsers(inbound)
 	if err := normalizeVlessFallbacks(inbound); err != nil {
 		return nil, false, err
@@ -2143,7 +2142,8 @@ func (s *InboundService) delInbound(id int) (bool, func(), error) {
 
 	if err := runSerializedTx(func(tx *gorm.DB) error {
 		var stored model.Inbound
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "node_id", "tag").
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id", "node_id", "origin_node_guid", "tag", "port", "protocol", "listen", "settings", "stream_settings").
 			Where("id = ?", id).Find(&stored).Error; err != nil {
 			return err
 		}
@@ -2152,6 +2152,12 @@ func (s *InboundService) delInbound(id int) (bool, func(), error) {
 		}
 		if loadErr == nil && stored.Id != 0 && (differentInboundHosts(ib.NodeID, stored.NodeID) || ib.Tag != stored.Tag) {
 			return inboundmove.ErrIdentityMismatch
+		}
+		if loadErr == nil && ib.NodeID != nil {
+			if err := recordNodeInboundDeleteTx(tx, &stored); err != nil {
+				return err
+			}
+			ib.RemoteId = stored.RemoteId
 		}
 		if err := s.deleteInboundRow(tx, id); err != nil {
 			return err
@@ -2205,6 +2211,9 @@ func (s *InboundService) deleteInboundRow(tx *gorm.DB, id int) error {
 		return err
 	}
 	if err := tx.Delete(model.Inbound{}, id).Error; err != nil {
+		return err
+	}
+	if err := database.ForgetNodeInboundTx(tx, id); err != nil {
 		return err
 	}
 	if _, err := database.DeleteHosts(tx, "inbound_id = ?", id); err != nil {
@@ -2307,18 +2316,27 @@ func (s *InboundService) GetInboundsByIDs(ids []int) (map[int]*model.Inbound, er
 // GetInboundRemarks returns the remarks of the given inbounds keyed by id
 // without loading their settings; ids that do not exist are absent.
 func (s *InboundService) GetInboundRemarks(ids []int) (map[int]string, error) {
+	return inboundNames(ids, "remark", func(ib *model.Inbound) string { return ib.Remark })
+}
+
+// InboundTagsByID is GetInboundRemarks for the tags.
+func (s *InboundService) InboundTagsByID(ids []int) (map[int]string, error) {
+	return inboundNames(ids, "tag", func(ib *model.Inbound) string { return ib.Tag })
+}
+
+func inboundNames(ids []int, column string, name func(*model.Inbound) string) (map[int]string, error) {
 	db := database.GetDB()
-	remarks := make(map[int]string, len(ids))
+	names := make(map[int]string, len(ids))
 	for _, batch := range chunkInts(ids, sqlInChunk) {
 		var rows []model.Inbound
-		if err := db.Select("id", "remark").Where("id IN ?", batch).Find(&rows).Error; err != nil {
+		if err := db.Select("id", column).Where("id IN ?", batch).Find(&rows).Error; err != nil {
 			return nil, err
 		}
 		for i := range rows {
-			remarks[rows[i].Id] = rows[i].Remark
+			names[rows[i].Id] = name(&rows[i])
 		}
 	}
-	return remarks, nil
+	return names, nil
 }
 
 func (s *InboundService) GetInboundDetail(id int) (*model.Inbound, error) {
@@ -2347,6 +2365,9 @@ func (s *InboundService) SetInboundSubSortIndex(id int, index int) error {
 	}
 
 	if err := runSerializedTx(func(tx *gorm.DB) error {
+		if err := inboundmove.CheckInboundFence(tx.Statement.Context, tx, id); err != nil {
+			return err
+		}
 		if err := tx.Model(model.Inbound{}).Where("id = ?", id).
 			Update("sub_sort_index", index).Error; err != nil {
 			return err
@@ -2491,13 +2512,18 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 				}
 				return false, nil
 			}
-			if err := rt.UpdateInbound(ctx, inbound, inbound); err != nil {
+			sent, err := s.buildInboundForNodePush(db.WithContext(ctx), inbound)
+			if err != nil {
+				logger.Warningf("SetInboundEnable: prepare inbound %d for node %d: %v", inbound.Id, nodeID, err)
+				return false, nil
+			}
+			if err := rt.UpdateInbound(ctx, sent, sent); err != nil {
 				if remote, ok := rt.(*runtime.Remote); ok {
 					remote.ForgetPushedInbound(inbound.Tag)
 				}
 				logger.Warning("SetInboundEnable: remote UpdateInbound on", rt.Name(), "failed:", err)
 			} else if rem, ok := rt.(*runtime.Remote); ok {
-				fp := runtime.InboundWireFingerprint(inbound, nodeID)
+				fp := runtime.InboundWireFingerprint(sent, nodeID)
 				if pErr := persistInboundDeliveredFingerprint(ctx, deliveredFingerprintGuard{
 					inboundID:  inbound.Id,
 					nodeID:     nodeID,
@@ -3071,6 +3097,11 @@ func (s *InboundService) UpdateInboundContext(ctx context.Context, inbound *mode
 			nodeID := *oldInbound.NodeID
 			if err := (&NodeService{}).EnsureInboundTagAllowedTx(tx, nodeID, oldInbound.Tag); err != nil {
 				return err
+			}
+			if running.Tag != oldInbound.Tag {
+				if err := keepNodeInboundTagTx(tx, &running); err != nil {
+					return err
+				}
 			}
 		}
 

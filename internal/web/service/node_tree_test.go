@@ -1,6 +1,8 @@
 package service
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -105,5 +107,51 @@ func TestNodeTreeViewReportsMasterRelativeHeartbeatAge(t *testing.T) {
 	}
 	if unprobed.HeartbeatAgeMillis != nil {
 		t.Fatal("unprobed node has a heartbeat age")
+	}
+}
+
+// A panel only asks its direct nodes, so a ring of three shows when each names the servers further down.
+func TestLocalDescendantsNameTheServersFurtherDown(t *testing.T) {
+	setupConflictDB(t)
+	self, err := (&SettingService{}).GetPanelGuid()
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	below := []model.NodeSummary{
+		{Guid: "third", Instance: "third-1", Below: []model.ServerRef{{Guid: "fourth"}, {Guid: "fifth"}, {Guid: self}, {Guid: self, Instance: "clone-1"}}},
+		{Guid: "idle", Enabled: &off, Below: []model.ServerRef{{Guid: "under-idle"}}},
+		{Guid: self, Below: []model.ServerRef{{Guid: "removed-long-ago"}}},
+		{Guid: "fourth", Instance: "fourth-1", Below: []model.ServerRef{{Guid: "fifth", Instance: "fifth-1"}}},
+	}
+	nodeDescendantsMu.Lock()
+	for id, enabled := range map[int]bool{1: true, 2: false} {
+		nodeDescendantsCache[id] = below
+		if err := database.GetDB().Create(&model.Node{Id: id, Name: fmt.Sprint("n", id), Address: "192.0.2.1", Port: 2053, ApiToken: "t", Guid: fmt.Sprint("guid-", id), Enable: enabled}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	nodeDescendantsMu.Unlock()
+	nodeInstances.record(1, "node-1", time.Now())
+	nodeInstances.record(2, "node-2", time.Now().Add(-nodeInstanceTTL))
+	t.Cleanup(func() {
+		(&NodeService{}).PruneNodeDescendants(nil)
+		nodeInstances.forget(1)
+		nodeInstances.forget(2)
+	})
+	if err := database.GetDB().Model(&model.Node{}).Where("id = 2").Update("enable", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := (&NodeService{}).LocalDescendants()
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%d summaries, %v", len(got), err)
+	}
+	// A clone of this panel is a server of its own; an entry of unknown process with its GUID may be the panel.
+	want := []model.ServerRef{{Guid: "third", Instance: "third-1"}, {Guid: "fourth", Instance: "fourth-1"}, {Guid: "fifth", Instance: "fifth-1"}, {Guid: self, Instance: "clone-1"}}
+	if !slices.Equal(got[0].Below, want) || got[1].Below != nil {
+		t.Fatalf("below the running node %v, below the one switched off %v; want %v and none", got[0].Below, got[1].Below, want)
+	}
+	if got[0].Instance != "node-1" || got[1].Instance != "" {
+		t.Fatalf("processes of the nodes %q and %q, want node-1 and none", got[0].Instance, got[1].Instance)
 	}
 }

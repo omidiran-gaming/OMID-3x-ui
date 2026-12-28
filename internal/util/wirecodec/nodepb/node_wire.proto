@@ -129,6 +129,7 @@ message RemoteInboundOption {
   string listen = 4;
   string protocol = 5;
   int32 port = 6;
+  string origin_node_guid = 7;
 }
 
 message RemoteInboundOptionList {
@@ -158,6 +159,7 @@ message NodeInboundTraffic {
   int64 id = 1;
   int64 up = 2;
   int64 down = 3;
+  int64 counter_epoch = 4;
 }
 
 message NodeClientTraffic {
@@ -175,6 +177,7 @@ message NodeClientTraffic {
   int32 reset_max = 12;
   int32 reset_count = 13;
   int64 last_online = 14;
+  int64 counter_epoch = 15;
 }
 
 message NodeTrafficSnapshotV1 {
@@ -190,6 +193,8 @@ message NodeTrafficSnapshotV1 {
   optional StringListMap online_tree = 10;
   optional StringListMap active_inbound_tree = 11;
   optional LastOnlineMap last_online_map = 12;
+  // Grows with every config change of the node; a drop means its database was restored.
+  int64 config_sequence = 13;
 }
 
 // Master -> Node inbound requests.
@@ -235,6 +240,8 @@ message GuardedRemarkResult {
 message PushClientTrafficsRequest {
   string master_guid = 1;
   repeated ClientTraffic traffics = 2;
+  // The master tells a renewal of the node by its counter epoch, so the node may take over reset_count.
+  bool judges_by_epoch = 3;
 }
 
 // Client management requests and responses.
@@ -461,6 +468,13 @@ message NodeSummary {
   optional bool enabled = 14;
   string base_path = 15;
   optional NodeTelemetry telemetry = 16;
+  repeated ServerRef below = 17;
+  string instance = 18;
+}
+
+message ServerRef {
+  string guid = 1;
+  string instance = 2;
 }
 
 message NodeSummaryList {

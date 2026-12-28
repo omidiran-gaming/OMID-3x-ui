@@ -5930,6 +5930,12 @@
       },
       "NodeClientTraffic": {
         "properties": {
+          "counterEpoch": {
+            "description": "CounterEpoch changes when the counters start again from zero.",
+            "example": 1,
+            "format": "int64",
+            "type": "integer"
+          },
           "down": {
             "example": 2097152,
             "format": "int64",
@@ -6048,6 +6054,12 @@
       },
       "NodeInboundTraffic": {
         "properties": {
+          "counterEpoch": {
+            "description": "CounterEpoch changes when the counters start again from zero.",
+            "example": 1,
+            "format": "int64",
+            "type": "integer"
+          },
           "down": {
             "format": "int64",
             "type": "integer"
@@ -6128,6 +6140,9 @@
             "type": "boolean"
           },
           "enable": {
+            "description": "Enable left out means true for a new node and no change for a saved one.",
+            "example": true,
+            "nullable": true,
             "type": "boolean"
           },
           "id": {
@@ -6184,7 +6199,6 @@
           "address",
           "allowPrivateAddress",
           "basePath",
-          "enable",
           "id",
           "inboundSyncMode",
           "inboundTags",
@@ -6616,6 +6630,11 @@
               "$ref": "#/components/schemas/NodeClientTraffic"
             },
             "type": "array"
+          },
+          "configSequence": {
+            "example": 42,
+            "format": "int64",
+            "type": "integer"
           },
           "inboundTraffic": {
             "items": {
@@ -7516,6 +7535,11 @@
           },
           "listen": {
             "example": "127.0.0.1",
+            "type": "string"
+          },
+          "originNodeGuid": {
+            "description": "OriginNodeGuid is the panelGuid of the server the inbound runs on; empty from older builds.",
+            "example": "node-guid",
             "type": "string"
           },
           "port": {
@@ -9941,6 +9965,7 @@
                     {
                       "id": 7,
                       "listen": "127.0.0.1",
+                      "originNodeGuid": "node-guid",
                       "port": 443,
                       "protocol": "vless",
                       "remark": "VLESS-443",
@@ -11160,12 +11185,17 @@
                     "items": {
                       "type": "object"
                     },
-                    "description": "Client traffic rows; only email/up/down are read."
+                    "description": "Client traffic rows; only email/up/down are read, and resetCount with judgesByEpoch."
+                  },
+                  "judgesByEpoch": {
+                    "type": "boolean",
+                    "description": "The master tells a renewal the node made itself by counterEpoch. Only then does the node take over a higher resetCount of a prepaid plan."
                   }
                 },
                 "required": [
                   "masterGuid",
-                  "traffics"
+                  "traffics",
+                  "judgesByEpoch"
                 ]
               },
               "example": {
@@ -11174,9 +11204,11 @@
                   {
                     "email": "alice",
                     "up": 1048576,
-                    "down": 2097152
+                    "down": 2097152,
+                    "resetCount": 2
                   }
-                ]
+                ],
+                "judgesByEpoch": true
               }
             }
           }
@@ -18830,6 +18862,40 @@
       }
     },
     "/panel/api/nodes/mtls/trustCA": {
+      "get": {
+        "tags": [
+          "Nodes"
+        ],
+        "summary": "The stored CA certificate bundle this panel trusts for incoming node-API client certificates. caCert is empty while none is trusted.",
+        "operationId": "get_panel_api_nodes_mtls_trustCA",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                },
+                "example": {
+                  "success": true,
+                  "obj": {
+                    "caCert": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "Nodes"
@@ -19075,7 +19141,12 @@
                 "apiToken": "abcdef...",
                 "clearApiToken": false,
                 "enable": true,
-                "allowPrivateAddress": false
+                "allowPrivateAddress": false,
+                "tlsVerifyMode": "verify",
+                "pinnedCertSha256": "",
+                "inboundSyncMode": "all",
+                "inboundTags": [],
+                "outboundTag": ""
               }
             }
           }
@@ -19168,7 +19239,7 @@
         "tags": [
           "Nodes"
         ],
-        "summary": "Replace a node’s connection details. apiToken is write-only: omit it or send an empty string to keep the stored token; set clearApiToken=true to clear it.",
+        "summary": "Replace a node’s connection details. apiToken is write-only: omit it or send an empty string to keep the stored token; set clearApiToken=true to clear it. enable also keeps its value when omitted. Every other field left out is reset to its default, tlsVerifyMode, pinnedCertSha256, inboundSyncMode, inboundTags and outboundTag included, so send back what nodes/get returned.",
         "operationId": "post_panel_api_nodes_update_id",
         "parameters": [
           {
@@ -19198,7 +19269,12 @@
                 "apiToken": "",
                 "clearApiToken": false,
                 "enable": true,
-                "allowPrivateAddress": false
+                "allowPrivateAddress": false,
+                "tlsVerifyMode": "verify",
+                "pinnedCertSha256": "",
+                "inboundSyncMode": "all",
+                "inboundTags": [],
+                "outboundTag": ""
               }
             }
           }
@@ -19336,6 +19412,7 @@
                 "type": "object"
               },
               "example": {
+                "name": "de-fra-1",
                 "scheme": "https",
                 "address": "node1.example.com",
                 "port": 2053,
@@ -19403,6 +19480,7 @@
                 "type": "object"
               },
               "example": {
+                "name": "de-fra-1",
                 "scheme": "https",
                 "address": "node1.example.com",
                 "port": 2053,

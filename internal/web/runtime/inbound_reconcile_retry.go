@@ -16,6 +16,19 @@ import (
 
 type inboundReconcileAttemptKey struct{}
 
+// ErrInboundPushUnanswered marks a push that was sent and got no answer: the node may have taken it.
+var ErrInboundPushUnanswered = errors.New("no answer from the node")
+
+// AnsweredByNode reports that err is the node's own answer, and not one of a proxy before it or none at all.
+func AnsweredByNode(err error) bool {
+	var refused *remoteAPIError
+	var rejection wirecodec.InboundConfigRejection
+	var tooLarge *InboundConfigTooLargeError
+	var status *remoteHTTPError
+	return errors.As(err, &refused) || errors.As(err, &rejection) || errors.As(err, &tooLarge) ||
+		errors.As(err, &status) && status.code < http.StatusInternalServerError
+}
+
 // ErrInboundReconcileCoolingDown keeps the desired revision dirty without
 // logging the same rejection on ticks that did not make an attempt.
 var ErrInboundReconcileCoolingDown = errors.New("inbound config retry is cooling down")
@@ -28,6 +41,30 @@ type inboundReconcileRetry struct {
 }
 
 func (r *Remote) reconcileInboundAt(ctx context.Context, ib *model.Inbound, existsOnNode bool, now func() time.Time) (bool, error) {
+	return r.reconcileInboundFrom(ctx, ib, ib, existsOnNode, nil, false, now)
+}
+
+// RenameInbound pushes ib over the node's inbound that still carries an older tag of it.
+func (r *Remote) RenameInbound(ctx context.Context, ib *model.Inbound, held RemoteInboundOption) (bool, error) {
+	return r.reconcileInboundFrom(ctx, ib, ib, true, &held, false, time.Now)
+}
+
+// ReconcileAlias pushes ib over held, the node's copy of it under a name of its own. Its tag on the node can
+// be that of another inbound meanwhile, so it is not looked up by it.
+func (r *Remote) ReconcileAlias(ctx context.Context, ib *model.Inbound, held RemoteInboundOption) (bool, error) {
+	r.AdoptInboundAlias(ib, held)
+	return r.reconcileInboundFrom(ctx, ib, ib, true, &held, true, time.Now)
+}
+
+// PlaceInbound pushes placed, ib with another tag or listener than its own, over the node's copy of ib. It
+// is one step on ib's way to its own place, so a refusal delays ib's next push like one of ib itself.
+func (r *Remote) PlaceInbound(ctx context.Context, ib, placed *model.Inbound, held RemoteInboundOption) error {
+	_, err := r.reconcileInboundFrom(ctx, ib, placed, true, &held, false, time.Now)
+	return err
+}
+
+// reconcileInboundFrom sends ib as sent to held, or to where its tag leads. An alias keeps its other tag.
+func (r *Remote) reconcileInboundFrom(ctx context.Context, ib, sent *model.Inbound, existsOnNode bool, held *RemoteInboundOption, alias bool, now func() time.Time) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -36,13 +73,18 @@ func (r *Remote) reconcileInboundAt(ctx context.Context, ib *model.Inbound, exis
 	r.mu.Lock()
 	r.resetInboundRetriesForGeneration(generation)
 	identity := r.snapshotEpochs.identity
-	previous, pushed := r.pushedFP[ib.Tag]
+	previous, pushed := r.pushedFP[sent.Tag]
 	retry := r.inboundRetries[ib.Tag]
 	r.mu.Unlock()
 	if retry.fingerprint != fp || retry.inboundID != ib.Id {
 		retry = inboundReconcileRetry{fingerprint: fp, inboundID: ib.Id}
 	}
-	if existsOnNode && pushed && previous.fingerprint == fp && previous.inboundID == ib.Id {
+	sentFp := fp
+	if sent != ib {
+		sentFp = wireFingerprint(wireInbound(sent, r.node.Id))
+	}
+	keepsTag := held == nil || alias || stripNodeInboundTagPrefix(r.node.Id, held.Tag) == stripNodeInboundTagPrefix(r.node.Id, sent.Tag)
+	if keepsTag && existsOnNode && pushed && previous.fingerprint == sentFp && previous.inboundID == ib.Id {
 		return false, nil
 	}
 	if now().Before(retry.next) {
@@ -51,17 +93,27 @@ func (r *Remote) reconcileInboundAt(ctx context.Context, ib *model.Inbound, exis
 	var attempted bool
 	requestCtx := context.WithValue(ctx, inboundReconcileAttemptKey{}, &attempted)
 	var err error
-	if existsOnNode {
-		err = r.UpdateInbound(requestCtx, ib, ib)
-	} else {
+	switch {
+	case held != nil:
+		err = r.updateInboundAt(requestCtx, held.Id, held.Tag, sent)
+	case existsOnNode:
+		err = r.UpdateInbound(requestCtx, sent, sent)
+	default:
 		r.forgetInbound(ib.Tag, false)
 		err = r.AddInbound(requestCtx, ib)
 	}
 	if err == nil {
 		return true, nil
 	}
+	unanswered := attempted && !AnsweredByNode(err)
 	if ctxErr := ctx.Err(); ctxErr != nil && (!attempted || !errors.Is(ctxErr, context.DeadlineExceeded)) {
+		if unanswered {
+			return false, fmt.Errorf("%w: %w", ErrInboundPushUnanswered, ctxErr)
+		}
 		return false, ctxErr
+	}
+	if unanswered {
+		err = fmt.Errorf("%w: %w", ErrInboundPushUnanswered, err)
 	}
 	if generation != database.ConnectionGeneration() {
 		return false, context.Canceled
