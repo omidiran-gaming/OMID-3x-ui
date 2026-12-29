@@ -51,7 +51,7 @@ func TestInboundReconcileRetryFencesRevisionAndDoesNotBlockOtherInbounds(t *test
 	now := func() time.Time { return ts }
 	ib := &model.Inbound{Id: 1, Tag: "one"}
 	other := &model.Inbound{Id: 2, Tag: "two"}
-	try := func(row *model.Inbound) (bool, error) { return r.reconcileInboundAt(t.Context(), row, false, now) }
+	try := func(row *model.Inbound) (bool, error) { return r.reconcileInboundAt(t.Context(), row, nil, now) }
 
 	if _, err := try(ib); err == nil || !strings.Contains(err.Error(), "attempt 1") {
 		t.Fatalf("first attempt: %v", err)
@@ -72,6 +72,52 @@ func TestInboundReconcileRetryFencesRevisionAndDoesNotBlockOtherInbounds(t *test
 	}
 	if calls.Load() != 4 {
 		t.Fatalf("requests=%d, want 4", calls.Load())
+	}
+}
+
+// An inbound refused over a fallback is pushed without it meanwhile. Neither push may end the delay of the other.
+func TestARefusedFallbackHasADelayOfItsOwn(t *testing.T) {
+	answers := make(chan string, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case answer := <-answers:
+			_, _ = io.WriteString(w, answer)
+		default:
+			w.WriteHeader(http.StatusTeapot)
+		}
+	}))
+	defer srv.Close()
+	r := NewRemote(nodeForPlainServer(t, srv, "verify", "tok"), nil)
+	ts := time.Unix(123, 0)
+	full, without := &model.Inbound{Id: 1, Tag: "one", Remark: "full"}, &model.Inbound{Id: 1, Tag: "one", Remark: "without"}
+	const accepted, fallback, conflict = `{"success":true}`, `{"success":false,"code":"INBOUND_FALLBACK_INVALID"}`, `{"success":false,"code":"INBOUND_PORT_CONFLICT"}`
+	for i, step := range []struct {
+		push   *model.Inbound
+		answer string
+		later  time.Duration
+		want   error
+		cooled bool
+	}{
+		{push: full, answer: fallback, want: wirecodec.InboundFallbackInvalid},
+		{push: without, answer: conflict, want: wirecodec.InboundPortConflict},
+		{push: full, want: wirecodec.InboundFallbackInvalid, cooled: true},
+		{push: without, want: ErrInboundReconcileCoolingDown, cooled: true},
+		{push: without, later: 20 * time.Second, answer: accepted},
+		{push: full, answer: conflict, want: wirecodec.InboundPortConflict},
+		{push: full, want: ErrInboundReconcileCoolingDown, cooled: true},
+		{push: full, later: 40 * time.Second, answer: accepted},
+	} {
+		ts = ts.Add(step.later)
+		if step.answer != "" {
+			answers <- step.answer
+		}
+		_, err := r.reconcileInboundAt(t.Context(), step.push, nil, func() time.Time { return ts })
+		if !errors.Is(err, step.want) || errors.Is(err, ErrInboundReconcileCoolingDown) != step.cooled || len(answers) != 0 {
+			t.Fatalf("step %d, %s: %v, want %v, only waiting: %t", i, step.push.Remark, err, step.want, step.cooled)
+		}
+	}
+	if len(r.inboundRetries) != 0 {
+		t.Errorf("delays left after both were taken: %v", r.inboundRetries)
 	}
 }
 
@@ -140,7 +186,7 @@ func TestInboundRetryRetainsEveryLiveRejectionAndPrunesNewIdentities(t *testing.
 	r.BeginInboundReconcile(roster)
 	now := func() time.Time { return time.Unix(123, 0) }
 	try := func(ib *model.Inbound) error {
-		_, err := r.reconcileInboundAt(t.Context(), ib, false, now)
+		_, err := r.reconcileInboundAt(t.Context(), ib, nil, now)
 		return err
 	}
 	for _, ib := range roster {
@@ -204,15 +250,15 @@ func TestInboundRetryRecordsAttemptedParentDeadline(t *testing.T) {
 	ib := &model.Inbound{Id: 1, Tag: "edge"}
 	beforeSend, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := r.reconcileInboundAt(beforeSend, ib, false, now); !errors.Is(err, context.Canceled) || len(r.inboundRetries) != 0 || requests.Load() != 0 {
+	if _, err := r.reconcileInboundAt(beforeSend, ib, nil, now); !errors.Is(err, context.Canceled) || len(r.inboundRetries) != 0 || requests.Load() != 0 {
 		t.Fatalf("canceled before dispatch created a retry: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if _, err := r.reconcileInboundAt(ctx, ib, false, now); !errors.Is(err, context.DeadlineExceeded) || requests.Load() != 1 || !strings.Contains(err.Error(), "next retry") {
+	if _, err := r.reconcileInboundAt(ctx, ib, nil, now); !errors.Is(err, context.DeadlineExceeded) || requests.Load() != 1 || !strings.Contains(err.Error(), "next retry") {
 		t.Fatalf("attempted deadline was not recorded: %v (requests %d)", err, requests.Load())
 	}
-	if _, err := r.reconcileInboundAt(t.Context(), ib, false, now); !errors.Is(err, ErrInboundReconcileCoolingDown) {
+	if _, err := r.reconcileInboundAt(t.Context(), ib, nil, now); !errors.Is(err, ErrInboundReconcileCoolingDown) {
 		t.Fatalf("attempted deadline bypasses retry cooldown: %v", err)
 	}
 }
